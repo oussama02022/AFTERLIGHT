@@ -1,59 +1,34 @@
-# TEMPLATE - never run. To use: copy to .github/workflows/ethan-cole-build.yml on branch art/ethan-cole.
+# Copy once to .github/workflows/ethan-cole-build.yml on branch art/ethan-cole.
+# After that, any push under tools/blender/ on this branch runs it.
 name: Ethan Cole build
 on:
   push:
     branches: [art/ethan-cole]
     paths:
-      - tools/blender/build_base.py
+      - tools/blender/**
       - .github/workflows/ethan-cole-build.yml
 permissions: {}
+concurrency:
+  group: ethan-cole-build
 jobs:
   build:
-    # runs third-party code: read-only, no stored credentials
+    # runs downloaded code: read-only, no stored credentials
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: makehumancommunity/mpfb2
-          ref: 4096b0621eef0b73587d95feb759cf69cc7de756 # MPFB 2.0.18
-          path: mpfb2
-          persist-credentials: false
-      - name: Install Blender and MPFB
-        run: |
-          set -euo pipefail
-          mkdir -p art/characters/ethan-cole/renders /tmp/dl /tmp/blender
-          {
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 libegl1
-            cd /tmp/dl
-            base=https://download.blender.org/release/Blender4.5
-            file=blender-4.5.11-linux-x64.tar.xz
-            curl -fsSL -A "Mozilla/5.0" -O "$base/$file"
-            curl -fsSL -A "Mozilla/5.0" -O "$base/blender-4.5.11.sha256"
-            grep " $file$" blender-4.5.11.sha256 | sha256sum -c -
-            tar -xf "$file" -C /tmp/blender --strip-components=1
-            cd "$GITHUB_WORKSPACE"
-            /tmp/blender/blender --version
-            /tmp/blender/blender --command extension build --source-dir mpfb2/src/mpfb --output-filepath /tmp/mpfb.zip
-            /tmp/blender/blender --command extension install-file -r user_default -e /tmp/mpfb.zip
-          } 2>&1 | tee art/characters/ethan-cole/renders/install.log
-      - name: Build, export and render
-        run: |
-          set -euo pipefail
-          /tmp/blender/blender --background --python-exit-code 1 --python tools/blender/build_base.py 2>&1 | tee art/characters/ethan-cole/renders/build.log
+      - run: bash tools/blender/ci_build.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: ethan-output
-          path: art/characters/ethan-cole
+          path: out
   publish:
-    # only job with write access; runs no third-party tools
+    # only job with write access; runs no downloaded tools
     needs: build
     if: always()
     runs-on: ubuntu-24.04
@@ -70,14 +45,15 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
         run: |
           set -euo pipefail
-          dest="$GITHUB_WORKSPACE/art/characters/ethan-cole"
+          dest="$GITHUB_WORKSPACE/art/characters/ethan-cole/head-test"
+          mkdir -p "$dest"
           cd /tmp/out
-          find . -type f -size -50M -regextype posix-extended -regex '\./(renders|source|exports)/[^/]+\.(png|blend|glb|json|log)' -exec cp --parents {} "$dest/" \;
+          find . -type f -size -50M -regextype posix-extended -regex '\./(renders|source|exports|textures)/[^/]+\.(png|blend|glb|json|log|txt)' -exec cp --parents {} "$dest/" \;
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add art/characters/ethan-cole
+          git add art/characters/ethan-cole/head-test
           if git diff --cached --quiet; then exit 0; fi
-          git commit -m "art(ethan-cole): pipeline output (build $BUILD_RESULT)"
+          git commit -m "art(ethan-cole): head test output (build $BUILD_RESULT)"
           git pull --rebase
           git push
