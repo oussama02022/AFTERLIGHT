@@ -12,7 +12,7 @@ const ANGLE_RATE := 4.0  # rad/s, movement direction change
 const STANCE_WIDTH := 0.175   # left ball stays at least this far to the left of the right one
 const MIN_PLANTED := 0.125    # two planted feet closer than this (laterally): take a corrective step
 const MAX_STRETCH := 0.32    # planted foot left this far behind its clip pose: take a corrective step
-const STEP_TIME := 0.24
+const STEP_TIME := 0.3
 const STEP_LIFT := 0.07
 const MAX_PELVIS_DROP := 0.10
 const LEG_CLEARANCE := 0.095
@@ -20,9 +20,18 @@ const WALK_PELVIS := 0.915   # m: the baked walk bobs 8 cm; flatten its peaks
 const PEAK_KEPT := 0.2
 const TOE_CLEARANCE := 0.022  # m: a travelling, unplanted foot passes this far above its rest height
 const REVERSE_ANGLE := 1.75  # rad: a strafe reversal sharper than this plants and restarts
-const SWING_CLEAR := 0.07   # m above rest height
-## fastest an airborne leg joint may turn (rad/s, about what a sprint needs); softens IK and clip-fade snaps
-const JOINT_SPEED := {"thigh": 15.0, "calf": 19.0, "foot": 16.0}
+# Corrections are continuous: each one has a speed limit, so it eases in and out instead of popping.
+# A nearly straight leg makes the knee jump for tiny foot moves, so IK keeps it slightly bent.
+const REACH_PLANNED := 0.975  # of leg length: the pelvis is lowered beyond this
+const REACH_MAX := 0.985      # of leg length: hard limit of the solver
+const DROP_ATTACK := 0.5     # m/s, pelvis lowering so a planted leg can still reach
+const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
+const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
+const PUSH_SLACK := 0.02     # m, spacing shortfall that may be eased in; beyond it, push at once
+const GUARD_SLACK := 0.004    # m, same for the last-resort shin guard
+const RELEASE_TIME := 0.07   # s, smoothing time of a released foot returning to its clip
+const UP_RATE := 0.5         # m/s, toe clearance
+const SWIVEL_RATE := 5.0     # rad/s, opening a knee
 
 # commands
 var move_dir := Vector3.ZERO  # world space, zero = stand
@@ -57,8 +66,11 @@ var _off := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _step := {"l": -1.0, "r": -1.0}   # progress of a corrective step, -1 = none
 var _step_from := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _flatten := 0.0
+var _off_v := {"l": Vector3.ZERO, "r": Vector3.ZERO}
+var _drop := 0.0
+var _up := {"l": 0.0, "r": 0.0}
+var _swivel := {"l": 0.0, "r": 0.0}
 var _ball_at := {}
-var _leg_q := {}   # leg rotations shown on the previous frame
 var lod := 0
 var _lod_meshes := [[], [], []]
 var _bone := {}
@@ -310,34 +322,12 @@ func step(dt: float) -> void:
 	var walking := state == "cycle" and _gait == "Walk"
 	_flatten = move_toward(_flatten, 1.0 if walking else 0.0, dt / 0.25)
 	_foot_lock(pose["c"], dt)
-	_limit_legs(dt)
 
 
 func _apply(pose: Dictionary) -> void:
 	for i in skeleton.get_bone_count():
 		skeleton.set_bone_pose_rotation(i, pose["q"][i])
 	skeleton.set_bone_pose_position(_bone["pelvis"], pose["p"])
-
-
-## Last pass, after the clip blend and every foot correction.
-func _limit_legs(dt: float) -> void:
-	var high := {}
-	for s in ["l", "r"]:
-		var ball: int = _bone["ball_" + s]
-		high[s] = _point_of("ball_" + s).y > skeleton.get_bone_global_rest(ball).origin.y + SWING_CLEAR
-	for joint: String in JOINT_SPEED:
-		for s in ["l", "r"]:
-			var bone: int = _bone[joint + "_" + s]
-			var q := skeleton.get_bone_pose_rotation(bone)
-			# a planted leg must hold its foot exactly, so only a leg in the air is limited
-			if _leg_q.has(bone) and _lock[s] == null and high[s]:
-				var before: Quaternion = _leg_q[bone]
-				var turned := before.angle_to(q)
-				var most: float = JOINT_SPEED[joint] * dt
-				if turned > most:
-					q = before.slerp(q, most / turned)
-					skeleton.set_bone_pose_rotation(bone, q)
-			_leg_q[bone] = q
 
 
 func _set_global_basis(bone: int, basis: Basis) -> void:
@@ -358,12 +348,14 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		natural[s] = position + turn * skeleton.get_bone_global_pose(_bone["ball_" + s]).origin
 		heel[s] = turn * (skeleton.get_bone_global_pose(_bone["foot_" + s]).origin - skeleton.get_bone_global_pose(_bone["ball_" + s]).origin)
 	for s in ["l", "r"]:
+		if _lock[s] != null or _step[s] >= 0.0:
+			_off_v[s] = Vector3.ZERO
 		if _step[s] >= 0.0:
 			_step[s] = minf(_step[s] + dt / STEP_TIME, 1.0)
 			var u: float = _step[s]
 			var at: Vector3 = (_step_from[s] as Vector3).lerp(natural[s], u * u * (3.0 - 2.0 * u))
 			_off[s] = (at - natural[s]) * Vector3(1, 0, 1)
-			lift[s] = sin(PI * u) * STEP_LIFT
+			lift[s] = pow(sin(PI * u), 2.0) * STEP_LIFT
 			_lock[s] = null
 			planted[s] = false
 			if u >= 1.0:
@@ -374,7 +366,13 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		else:
 			_lock[s] = null
 			var off: Vector3 = _off[s]
-			_off[s] = off.move_toward(Vector3.ZERO, minf(off.length() / 0.09, 2.5) * dt)
+			var w := 2.0 / RELEASE_TIME
+			var x := w * dt
+			var decay := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+			var v: Vector3 = _off_v[s]
+			var temp := (v + off * w) * dt
+			_off_v[s] = (v - temp * w) * decay
+			_off[s] = (off + temp) * decay
 
 	# lateral separation: feet in the air (or about to land) take the whole correction
 	var gap := _lateral_gap(side_axis, natural, heel)
@@ -385,7 +383,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 				free.append(s)
 		for s in free:
 			var sign_ := 1.0 if s == "l" else -1.0
-			_off[s] += side_axis * sign_ * (STANCE_WIDTH - gap) / free.size()
+			_off[s] += side_axis * sign_ * _eased(STANCE_WIDTH - gap, PUSH_SLACK, dt) / free.size()
 
 	for s in ["l", "r"]:
 		if planted[s] and _lock[s] == null:
@@ -407,16 +405,18 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		var knee := skeleton.get_bone_global_pose(_bone["calf_" + s]).origin
 		var ankle := skeleton.get_bone_global_pose(_bone["foot_" + s]).origin
 		var ball_y := skeleton.get_bone_global_pose(_bone["ball_" + s]).origin.y
-		var up: float = maxf(0.008 - ball_y, 0.0) + lift[s]
+		var clear := 0.0
 		var at: Vector3 = natural[s] + _off[s]
 		if _lock[s] == null and _ball_at.has(s):
 			# a foot that is travelling must not skim the floor, or it reads as skating
 			var travel := Vector2(at.x - _ball_at[s].x, at.z - _ball_at[s].z).length() / dt
 			var floor_y: float = skeleton.get_bone_global_rest(_bone["ball_" + s]).origin.y
-			up = maxf(up, (floor_y + TOE_CLEARANCE - ball_y) * clampf((travel - 0.05) / 0.2, 0.0, 1.0))
+			clear = maxf((floor_y + TOE_CLEARANCE - ball_y) * clampf((travel - 0.05) / 0.2, 0.0, 1.0), 0.0)
+		_up[s] = move_toward(_up[s], clear, UP_RATE * dt)
+		var up: float = maxf(maxf(0.008 - ball_y, 0.0) + lift[s], _up[s])
 		_ball_at[s] = at
 		goals[s] = ankle + turn.inverse() * (_off[s] as Vector3) + Vector3(0, up, 0)
-		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * 0.997
+		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * REACH_PLANNED
 		var line: Vector3 = goals[s] - hip
 		var flat := Vector2(line.x, line.z).length()
 		if line.length() > reach and flat < reach:
@@ -424,6 +424,8 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 	var height := _point_of("pelvis").y
 	drop = maxf(drop, maxf(height - WALK_PELVIS, 0.0) * (1.0 - PEAK_KEPT) * _flatten)
 	drop = clampf(drop, 0.0, MAX_PELVIS_DROP)
+	_drop = move_toward(_drop, drop, (DROP_ATTACK if drop > _drop else DROP_RELEASE) * dt)
+	drop = _drop
 	var foot_basis := {}
 	for s in ["l", "r"]:
 		foot_basis[s] = skeleton.get_bone_global_pose(_bone["foot_" + s]).basis
@@ -433,12 +435,27 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		skeleton.set_bone_pose_position(pelvis, skeleton.get_bone_pose_position(pelvis) + parent.inverse() * Vector3(0, -drop, 0))
 	for s in ["l", "r"]:
 		_leg_ik(s, goals[s], foot_basis[s])
-	# last guard: open the knees (feet stay exactly where they are), then ease a free foot aside
-	for i in 5:
-		if _leg_gap() >= LEG_CLEARANCE:
-			return
+	_guard(goals, foot_basis, side_axis, turn, dt)
+
+
+## Last guard against touching shins: open the knees (feet stay exactly where they are), then ease
+## a free foot aside. Both ease in and out; the knee angle is remembered between frames.
+func _guard(goals: Dictionary, foot_basis: Dictionary, side_axis: Vector3, turn: Basis, dt: float) -> void:
+	var legs := {}
+	for s in ["l", "r"]:
+		legs[s] = [skeleton.get_bone_pose_rotation(_bone["thigh_" + s]), skeleton.get_bone_pose_rotation(_bone["foot_" + s])]
+	var need := 0.0
+	while _leg_gap() < LEG_CLEARANCE and need < deg_to_rad(36.0):
+		need += deg_to_rad(3.0)
 		for s in ["l", "r"]:
-			_swivel_knee(s, deg_to_rad(6.0))
+			_swivel_knee(s, deg_to_rad(3.0))
+	for s in ["l", "r"]:
+		skeleton.set_bone_pose_rotation(_bone["thigh_" + s], legs[s][0])
+		skeleton.set_bone_pose_rotation(_bone["foot_" + s], legs[s][1])
+		var goal_angle: float = need if need >= _swivel[s] else 0.0 if need == 0.0 else need
+		_swivel[s] = move_toward(_swivel[s], goal_angle, SWIVEL_RATE * (1.0 if goal_angle > _swivel[s] else 0.35) * dt)
+		if _swivel[s] > 0.0001:
+			_swivel_knee(s, _swivel[s])
 	var gap_now := _leg_gap()
 	if gap_now < LEG_CLEARANCE:
 		var free: Array[String] = []
@@ -446,10 +463,15 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 			if _lock[s] == null:
 				free.append(s)
 		for s in free:
-			var push := side_axis * (1.0 if s == "l" else -1.0) * (LEG_CLEARANCE - gap_now) / free.size()
+			var amount := _eased(LEG_CLEARANCE - gap_now, GUARD_SLACK, dt) / free.size()
+			var push := side_axis * (1.0 if s == "l" else -1.0) * amount
 			_off[s] += push
 			goals[s] += turn.inverse() * push
 			_leg_ik(s, goals[s], foot_basis[s])
+
+
+static func _eased(need: float, slack: float, dt: float) -> float:
+	return maxf(minf(need, PUSH_RATE * dt), need - slack)
 
 
 func _point_of(n: String) -> Vector3:
@@ -503,7 +525,7 @@ func _leg_ik(s: String, goal: Vector3, foot_basis: Basis) -> void:
 	var la := h.distance_to(k)
 	var lb := k.distance_to(a)
 	var line := goal - h
-	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * 0.9995)
+	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * REACH_MAX)
 	var n := line.normalized()
 	var along := (la * la - lb * lb + d * d) / (2.0 * d)
 	var side := ((k - h) - n * (k - h).dot(n)).normalized()

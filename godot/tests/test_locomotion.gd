@@ -76,6 +76,11 @@ func _case(label: String, steps: Array) -> void:
 
 
 func _run() -> void:
+	_cases()
+	_report()
+
+
+func _cases() -> void:
 	for g in ["walk", "tactical", "run", "crouch"]:
 		var gait: String = "walk" if g == "crouch" else g
 		var c: bool = g == "crouch"
@@ -94,6 +99,8 @@ func _run() -> void:
 	_case("taps", [[0.5, null, "walk", false, null], [0.15, 0, "walk", false, null], [0.6, null, "walk", false, null],
 		[0.6, 0, "run", false, null], [0.2, null, "run", false, null], [0.3, 180, "run", false, null], [2.5, null, "walk", false, null]])
 
+
+func _report() -> void:
 	var failed := 0
 	var worst_p95 := 0.0
 	var worst_legs := 9.0
