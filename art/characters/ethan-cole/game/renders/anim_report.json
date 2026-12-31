@@ -1,0 +1,47 @@
+{
+  "Test_Walk": {
+    "edge_stretch_p99": 1.165,
+    "edge_stretch_max": 2.7,
+    "new_self_intersections": 43,
+    "skin_hair_shift_p99_mm": 0.0,
+    "skin_hair_shift_max_mm": 0.0,
+    "hair_under_skin_1mm": 0,
+    "scalp_hair_drift_mm": 0.0
+  },
+  "Test_Run": {
+    "edge_stretch_p99": 1.267,
+    "edge_stretch_max": 5.308,
+    "new_self_intersections": 96,
+    "skin_hair_shift_p99_mm": 0.0,
+    "skin_hair_shift_max_mm": 0.0,
+    "hair_under_skin_1mm": 0,
+    "scalp_hair_drift_mm": 0.0
+  },
+  "Test_Bend": {
+    "edge_stretch_p99": 1.347,
+    "edge_stretch_max": 3.859,
+    "new_self_intersections": 36,
+    "skin_hair_shift_p99_mm": 0.205,
+    "skin_hair_shift_max_mm": 0.533,
+    "hair_under_skin_1mm": 0,
+    "scalp_hair_drift_mm": 0.0
+  },
+  "Test_Aim": {
+    "edge_stretch_p99": 1.297,
+    "edge_stretch_max": 2.904,
+    "new_self_intersections": 6,
+    "skin_hair_shift_p99_mm": 0.066,
+    "skin_hair_shift_max_mm": 0.193,
+    "hair_under_skin_1mm": 0,
+    "scalp_hair_drift_mm": 0.0
+  },
+  "Test_ArmsLegs": {
+    "edge_stretch_p99": 1.432,
+    "edge_stretch_max": 6.979,
+    "new_self_intersections": 261,
+    "skin_hair_shift_p99_mm": 0.87,
+    "skin_hair_shift_max_mm": 2.377,
+    "hair_under_skin_1mm": 1,
+    "scalp_hair_drift_mm": 0.0
+  }
+}
