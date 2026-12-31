@@ -25,7 +25,8 @@ const REVERSE_ANGLE := 1.75  # rad: a strafe reversal sharper than this plants a
 # A nearly straight leg makes the knee jump for tiny foot moves, so IK keeps it slightly bent.
 const REACH_PLANNED := 0.975  # of leg length: the pelvis is lowered beyond this
 const REACH_MAX := 0.985      # of leg length: hard limit of the solver
-const DROP_ATTACK := 0.5     # m/s, pelvis lowering so a planted leg can still reach
+const DROP_ATTACK := 0.45    # m/s, pelvis lowering so a planted leg can still reach
+const SPRINT_DROP_ATTACK := 0.35
 const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
 const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
 const PUSH_SLACK := 0.02     # m, spacing shortfall that may be eased in; beyond it, push at once
@@ -417,7 +418,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		var up: float = maxf(maxf(0.008 - ball_y, 0.0) + lift[s], _up[s])
 		_ball_at[s] = at
 		goals[s] = ankle + turn.inverse() * (_off[s] as Vector3) + Vector3(0, up, 0)
-		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * REACH_PLANNED
+		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * (0.997 if _fast() else REACH_PLANNED)
 		var line: Vector3 = goals[s] - hip
 		var flat := Vector2(line.x, line.z).length()
 		if line.length() > reach and flat < reach:
@@ -425,7 +426,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 	var height := _point_of("pelvis").y
 	drop = maxf(drop, maxf(height - WALK_PELVIS, 0.0) * (1.0 - PEAK_KEPT) * _flatten)
 	drop = clampf(drop, 0.0, MAX_PELVIS_DROP)
-	_drop = move_toward(_drop, drop, (DROP_ATTACK if drop > _drop else DROP_RELEASE) * dt)
+	_drop = move_toward(_drop, drop, ((SPRINT_DROP_ATTACK if _gait == "Sprint" else DROP_ATTACK) if drop > _drop else DROP_RELEASE) * dt)
 	drop = _drop
 	var foot_basis := {}
 	for s in ["l", "r"]:
@@ -473,6 +474,11 @@ func _guard(goals: Dictionary, foot_basis: Dictionary, side_axis: Vector3, turn:
 
 static func _eased(need: float, slack: float, dt: float) -> float:
 	return maxf(minf(need, PUSH_RATE * dt), need - slack)
+
+
+## Running strides straighten the leg on purpose; the soft knee limit is only for slow gaits.
+func _fast() -> bool:
+	return state != "idle" and (_gait == "Run" or _gait == "Sprint")
 
 
 func _point_of(n: String) -> Vector3:
@@ -526,7 +532,7 @@ func _leg_ik(s: String, goal: Vector3, foot_basis: Basis) -> void:
 	var la := h.distance_to(k)
 	var lb := k.distance_to(a)
 	var line := goal - h
-	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * REACH_MAX)
+	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * (0.9995 if _fast() else REACH_MAX))
 	var n := line.normalized()
 	var along := (la * la - lb * lb + d * d) / (2.0 * d)
 	var side := ((k - h) - n * (k - h).dot(n)).normalized()

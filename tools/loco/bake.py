@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from glb import Glb, matq, qmat
+from skin import clean
 
 FPS = 30
 FINGER_CURL = 0.45
@@ -590,6 +591,7 @@ def main():
     sk = Skeleton(g)
     clips = build_all(sk)
     OUT.mkdir(exist_ok=True)
+    clean(g)                                                      # skin weights only; see skin.py
     anims = []
     for name, c in clips.items():
         times = g.add_accessor(np.arange(c["frames"]) / FPS, "SCALAR")

@@ -9,7 +9,7 @@ const LIMIT_KNEE := {"walk": 4.0, "tactical": 4.0, "crouch": 4.0, "run": 6.0, "s
 const LIMIT_FOOT := {"walk": 7.0, "tactical": 7.0, "crouch": 7.0, "run": 11.0, "sprint": 14.0, "other": 11.0}
 
 # Regression ceilings for the single worst frame of each gait, just above what is measured today.
-const CEIL_KNEE := {"walk": 10.0, "tactical": 8.0, "crouch": 6.0, "run": 15.5, "sprint": 27.0, "other": 12.0}
+const CEIL_KNEE := {"walk": 10.0, "tactical": 8.0, "crouch": 6.0, "run": 10.0, "sprint": 15.0, "other": 11.0}
 const CEIL_FOOT := {"walk": 9.5, "tactical": 8.0, "crouch": 7.0, "run": 8.5, "sprint": 10.0, "other": 9.0}
 
 var snaps: Array = []
