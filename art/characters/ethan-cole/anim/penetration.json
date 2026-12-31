@@ -1,0 +1,146 @@
+{
+ "Idle": [
+  88,
+  135
+ ],
+ "Idle_LookAround": [
+  88,
+  70
+ ],
+ "Sprint_Enter": [
+  88,
+  156
+ ],
+ "Sprint": [
+  88,
+  70
+ ],
+ "Sprint_Exit": [
+  88,
+  93
+ ],
+ "Turn90_L": [
+  88,
+  24
+ ],
+ "Turn90_R": [
+  88,
+  171
+ ],
+ "Crouch_Idle": [
+  0,
+  227
+ ],
+ "Crouch_Enter": [
+  82,
+  206
+ ],
+ "Crouch_Exit": [
+  82,
+  204
+ ],
+ "Crouch_Left": [
+  0,
+  268
+ ],
+ "Crouch_Right": [
+  0,
+  331
+ ],
+ "Jog_Left": [
+  88,
+  96
+ ],
+ "Jog_Right": [
+  88,
+  83
+ ],
+ "Crouch_Fwd": [
+  0,
+  210
+ ],
+ "Crouch_Fwd_L": [
+  0,
+  430
+ ],
+ "Crouch_Fwd_R": [
+  0,
+  298
+ ],
+ "Crouch_Bwd": [
+  0,
+  205
+ ],
+ "Crouch_Bwd_L": [
+  0,
+  313
+ ],
+ "Crouch_Bwd_R": [
+  0,
+  196
+ ],
+ "Jog_Fwd": [
+  88,
+  90
+ ],
+ "Jog_Fwd_L": [
+  88,
+  90
+ ],
+ "Jog_Fwd_R": [
+  88,
+  95
+ ],
+ "Jog_Bwd": [
+  88,
+  83
+ ],
+ "Jog_Bwd_L": [
+  88,
+  69
+ ],
+ "Jog_Bwd_R": [
+  88,
+  87
+ ],
+ "Walk_Fwd": [
+  88,
+  50
+ ],
+ "Walk_Fwd_L": [
+  88,
+  190
+ ],
+ "Walk_Fwd_R": [
+  88,
+  50
+ ],
+ "Walk_Bwd": [
+  88,
+  48
+ ],
+ "Walk_Bwd_L": [
+  88,
+  72
+ ],
+ "Walk_Bwd_R": [
+  88,
+  43
+ ],
+ "Walk_L": [
+  88,
+  167
+ ],
+ "Walk_R": [
+  88,
+  152
+ ],
+ "Turn180_L": [
+  88,
+  45
+ ],
+ "Turn180_R": [
+  88,
+  141
+ ]
+}
