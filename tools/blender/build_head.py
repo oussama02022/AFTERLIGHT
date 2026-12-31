@@ -19,6 +19,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).parent))
 import hair  # noqa: E402
 import masculine  # noqa: E402
+from shape import FACE, MACRO, RACE  # noqa: E402
 from head_common import mesh_stats, shot, studio  # noqa: E402
 
 OUT = Path(os.environ["OUT"])
@@ -52,27 +53,11 @@ def diffuse_of(mhmat):
 
 # ---------- base and face shape ----------
 macro = TargetService.get_default_macro_info_dict()
-macro.update(gender=1.0, age=0.58, muscle=0.66, weight=0.42, height=0.55, proportions=0.7)
-macro["race"] = {"caucasian": 0.82, "african": 0.08, "asian": 0.10}
+macro.update(MACRO)
+macro["race"] = dict(RACE)
 body = HumanService.create_human(macro_detail_dict=macro, feet_on_ground=True)
 body.name = "EthanCole_Source"
 
-FACE = {
-    "head": {"head-square": .25, "head-rectangular": .2, "head-fat-decr": .3, "head-age-incr": .12},
-    "chin": {"chin-width-incr": .3, "chin-prominent-incr": .2, "chin-bones-incr": .4, "chin-height-incr": .12, "chin-cleft-incr": .15},
-    "nose": {"nose-hump-incr": .3, "nose-width1-incr": .1, "nose-point-down": .12, "nose-scale-depth-incr": .1},
-    "mouth": {"mouth-scale-horiz-incr": .1, "mouth-upperlip-volume-decr": .15, "mouth-lowerlip-volume-incr": .1, "mouth-cupidsbow-incr": .2, "mouth-angles-down": .08},
-}
-SIDED = {
-    "cheek": {"cheek-bones-incr": .35, "cheek-volume-decr": .35, "cheek-inner-decr": .2},
-    "eyes": {"eye-scale-decr": .1, "eye-height2-decr": .2, "eye-bag-incr": .2, "eye-eyefold-down": .15, "eye-push1-in": .2},
-    "ears": {"ear-lobe-decr": .1, "ear-scale-decr": .08, "ear-rot-backward": .1},
-}
-for cat, items in SIDED.items():
-    for name, w in items.items():
-        FACE.setdefault(cat, {})
-        FACE[cat]["l-" + name] = w
-        FACE[cat]["r-" + name] = w * 0.93  # slight asymmetry
 for cat, items in FACE.items():
     for name, w in items.items():
         path = TARGETS / cat / f"{name}.target.gz"
@@ -148,32 +133,17 @@ for p in head.data.polygons:
 
 
 # ---------- scripted surface detail (not hand sculpting) ----------
-def g(p, c, rx, ry, rz):
-    return math.exp(-(((p.x - c[0]) / rx) ** 2 + ((p.y - c[1]) / ry) ** 2 + ((p.z - c[2]) / rz) ** 2))
-
-
-head.data.update()
-normals = [v.normal.copy() for v in head.data.vertices]
-for v, n in zip(head.data.vertices, normals):
-    p = v.co
-    if p.y > eye_y + .06:
-        continue
-    d = 0.0
-    for s in (-1, 1):
-        d += .0012 * g(p, (s * ex, eye_y - .012, eye_z + .022), .022, .02, .008)  # brow ridge
-        d -= .0018 * g(p, (s * .048, eye_y + .012, mouth_z + .012), .016, .025, .02)  # cheek hollow
-        t = min(max((nose.z - p.z) / max(nose.z - mouth_z, .001), 0), 1)
-        d -= .0007 * math.exp(-(((p.x - s * (.017 + .012 * t)) / .0025) ** 2)) * (mouth_z - .004 < p.z < nose.z + .004)
-    for h in (.043, .056):
-        d -= .00025 * math.exp(-(((p.z - eye_z - h) / .0018) ** 2)) * math.exp(-((p.x / .04) ** 2)) * (p.y < eye_y)
-    v.co = p + n * d
-    v.co.x += .0009 * g(p, (0, nose.y + .012, eye_z - .015), .014, .02, .018)  # old nose break
+masculine.detail(head, {"ex": ex, "eye_y": eye_y, "eye_z": eye_z, "mouth_z": mouth_z, "nose_y": nose.y, "nose_z": nose.z})
 
 
 # ---------- masculine sculpt: moves skin, lids, lashes and brows together ----------
 masculine.sculpt([head, lashes_s], {"ex": ex, "eye_y": eye_y, "eye_z": eye_z, "mouth_z": mouth_z, "chin_z": chin_z})
 mouth_z -= .0004
 chin_z = min(p.co.z for p in head.data.vertices if abs(p.co.x) < .012 and p.co.y < eye_y + .02 and p.co.z > chin_z - .012)
+
+
+def g(p, c, rx, ry, rz):
+    return math.exp(-(((p.x - c[0]) / rx) ** 2 + ((p.y - c[1]) / ry) ** 2 + ((p.z - c[2]) / rz) ** 2))
 
 
 # ---------- regions: the hair system defines where skin is shaded under hair ----------

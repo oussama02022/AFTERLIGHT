@@ -49,12 +49,38 @@ def field(p, lm):
     axis_y = ey + .078
     w = step(cz + .012, cz - .030, p.z) * step(ey + .012, ey + .050, p.y + .9 * max(cz - p.z, 0))
     w *= 1 - step(.070, .120, abs(p.x))
+    w *= step(cz - .20, cz - .11, p.z)                                  # end above the chest
     d.x += p.x * .17 * w
     d.y += (p.y - axis_y) * .11 * w
     trap = g((abs(p.x), p.y, p.z), (.085, axis_y + .020, cz - .085), (.050, .060, .035))
     d.z += .012 * trap
     d.y += .004 * trap
     return d
+
+
+def detail(head, lm):
+    """Brow ridge, cheek hollow, nasolabial fold, forehead creases and the old nose break."""
+    ex, eye_y, eye_z, mouth_z, nose_y, nose_z = (lm[k] for k in ("ex", "eye_y", "eye_z", "mouth_z", "nose_y", "nose_z"))
+
+    def at(p, c, r):
+        return g(p, c, r)
+
+    head.data.update()
+    normals = [v.normal.copy() for v in head.data.vertices]
+    for v, n in zip(head.data.vertices, normals):
+        p = v.co
+        if p.y > eye_y + .06:
+            continue
+        d = 0.0
+        for s in (-1, 1):
+            d += .0012 * at(p, (s * ex, eye_y - .012, eye_z + .022), (.022, .02, .008))
+            d -= .0018 * at(p, (s * .048, eye_y + .012, mouth_z + .012), (.016, .025, .02))
+            t = min(max((nose_z - p.z) / max(nose_z - mouth_z, .001), 0), 1)
+            d -= .0007 * math.exp(-(((p.x - s * (.017 + .012 * t)) / .0025) ** 2)) * (mouth_z - .004 < p.z < nose_z + .004)
+        for h in (.043, .056):
+            d -= .00025 * math.exp(-(((p.z - eye_z - h) / .0018) ** 2)) * math.exp(-((p.x / .04) ** 2)) * (p.y < eye_y)
+        v.co = p + n * d
+        v.co.x += .0009 * at(p, (0, nose_y + .012, eye_z - .015), (.014, .02, .018))
 
 
 def sculpt(objects, lm):
