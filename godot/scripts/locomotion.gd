@@ -12,6 +12,7 @@ const ANGLE_RATE := 4.0  # rad/s, movement direction change
 const STANCE_WIDTH := 0.175   # left ball stays at least this far to the left of the right one
 const MIN_PLANTED := 0.125    # two planted feet closer than this (laterally): take a corrective step
 const MAX_STRETCH := 0.32    # planted foot left this far behind its clip pose: take a corrective step
+const TAC_MAX_STRETCH := 0.38 # tactical strafes keep a wide base; stepping early there made knees pop
 const STEP_TIME := 0.3
 const STEP_LIFT := 0.07
 const MAX_PELVIS_DROP := 0.10
@@ -393,7 +394,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 	if _step["l"] < 0.0 and _step["r"] < 0.0:
 		gap = _lateral_gap(side_axis, natural, heel)
 		var worst := "l" if (_off["l"] as Vector3).length() >= (_off["r"] as Vector3).length() else "r"
-		if planted[worst] and ((_off[worst] as Vector3).length() > MAX_STRETCH or gap < MIN_PLANTED):
+		if planted[worst] and ((_off[worst] as Vector3).length() > (TAC_MAX_STRETCH if _gait == "Tac" else MAX_STRETCH) or gap < MIN_PLANTED):
 			_step[worst] = 0.0
 			_step_from[worst] = natural[worst] + _off[worst]
 			_lock[worst] = null

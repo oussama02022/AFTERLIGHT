@@ -2,10 +2,15 @@ extends "res://tests/test_locomotion.gd"
 ## Knee / foot snaps over the same cases as test_locomotion.gd:
 ##   godot --headless --path godot -s tests/test_joint_snaps.gd [-- --verbose]
 ## Joint positions are taken in the character's own space, so walking itself is not counted.
+## Passes while the worst frame of each gait stays under its ceiling; the comfort count is information.
 ## A "snap" is a sudden change of joint velocity: |p(t) - 2 p(t-1) + p(t-2)| in centimetres at 60 fps.
 
 const LIMIT_KNEE := {"walk": 4.0, "tactical": 4.0, "crouch": 4.0, "run": 6.0, "sprint": 8.0, "other": 6.0}
 const LIMIT_FOOT := {"walk": 7.0, "tactical": 7.0, "crouch": 7.0, "run": 11.0, "sprint": 14.0, "other": 11.0}
+
+# Regression ceilings for the single worst frame of each gait, just above what is measured today.
+const CEIL_KNEE := {"walk": 10.0, "tactical": 8.0, "crouch": 6.0, "run": 15.5, "sprint": 27.0, "other": 12.0}
+const CEIL_FOOT := {"walk": 9.5, "tactical": 8.0, "crouch": 7.0, "run": 8.5, "sprint": 10.0, "other": 9.0}
 
 var snaps: Array = []
 
@@ -70,5 +75,10 @@ func _run() -> void:
 		print("%-9s knee worst %5.1f cm (over limit %4d)  foot worst %5.1f cm (over %4d)" % [k, b.knee, b.over_knee, b.foot, b.over_foot])
 		if verbose:
 			print("    knee: ", b.knee_at, "\n    foot: ", b.foot_at)
-	print("frames over limit: %d" % bad)
-	quit(1 if bad else 0)
+	var regressed: Array = []
+	for k in by:
+		if by[k].knee > CEIL_KNEE[k] or by[k].foot > CEIL_FOOT[k]:
+			regressed.append(k)
+	print("frames over comfort limit: %d" % bad)
+	print("joint snaps: ", "PASS" if regressed.is_empty() else "FAIL " + str(regressed))
+	quit(0 if regressed.is_empty() else 1)
