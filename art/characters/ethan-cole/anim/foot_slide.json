@@ -1,0 +1,325 @@
+{
+  "planted_foot_slide": {
+    "Crouch idle": {
+      "contact_samples": 36,
+      "mean_cm_s": 0.4,
+      "median_cm_s": 0.3
+    },
+    "Crouch idle [transition]": {
+      "contact_samples": 36,
+      "mean_cm_s": 0.3,
+      "median_cm_s": 0.3
+    },
+    "Crouch stop": {
+      "contact_samples": 26,
+      "mean_cm_s": 0.3,
+      "median_cm_s": 0.3
+    },
+    "Crouch stop [transition]": {
+      "contact_samples": 36,
+      "mean_cm_s": 87.7,
+      "median_cm_s": 57.0
+    },
+    "Crouch to stand": {
+      "contact_samples": 48,
+      "mean_cm_s": 5.4,
+      "median_cm_s": 1.8
+    },
+    "Crouch to stand [transition]": {
+      "contact_samples": 36,
+      "mean_cm_s": 14.2,
+      "median_cm_s": 14.9
+    },
+    "Crouch walk -135 deg": {
+      "contact_samples": 40,
+      "mean_cm_s": 102.9,
+      "median_cm_s": 41.6
+    },
+    "Crouch walk -135 deg [transition]": {
+      "contact_samples": 29,
+      "mean_cm_s": 155.9,
+      "median_cm_s": 52.0
+    },
+    "Crouch walk -45 deg": {
+      "contact_samples": 26,
+      "mean_cm_s": 37.3,
+      "median_cm_s": 12.2
+    },
+    "Crouch walk -45 deg [transition]": {
+      "contact_samples": 24,
+      "mean_cm_s": 80.7,
+      "median_cm_s": 47.7
+    },
+    "Crouch walk -90 deg": {
+      "contact_samples": 32,
+      "mean_cm_s": 20.5,
+      "median_cm_s": 18.0
+    },
+    "Crouch walk -90 deg [transition]": {
+      "contact_samples": 24,
+      "mean_cm_s": 195.9,
+      "median_cm_s": 23.4
+    },
+    "Crouch walk 0 deg": {
+      "contact_samples": 31,
+      "mean_cm_s": 91.9,
+      "median_cm_s": 13.9
+    },
+    "Crouch walk 0 deg [transition]": {
+      "contact_samples": 26,
+      "mean_cm_s": 25.5,
+      "median_cm_s": 24.8
+    },
+    "Crouch walk 135 deg": {
+      "contact_samples": 33,
+      "mean_cm_s": 41.0,
+      "median_cm_s": 32.0
+    },
+    "Crouch walk 135 deg [transition]": {
+      "contact_samples": 29,
+      "mean_cm_s": 120.4,
+      "median_cm_s": 39.3
+    },
+    "Crouch walk 180 deg": {
+      "contact_samples": 35,
+      "mean_cm_s": 71.4,
+      "median_cm_s": 6.5
+    },
+    "Crouch walk 180 deg [transition]": {
+      "contact_samples": 29,
+      "mean_cm_s": 50.8,
+      "median_cm_s": 6.6
+    },
+    "Crouch walk 45 deg": {
+      "contact_samples": 24,
+      "mean_cm_s": 57.1,
+      "median_cm_s": 56.1
+    },
+    "Crouch walk 45 deg [transition]": {
+      "contact_samples": 23,
+      "mean_cm_s": 74.5,
+      "median_cm_s": 60.3
+    },
+    "Crouch walk 90 deg": {
+      "contact_samples": 31,
+      "mean_cm_s": 24.7,
+      "median_cm_s": 10.4
+    },
+    "Crouch walk 90 deg [transition]": {
+      "contact_samples": 26,
+      "mean_cm_s": 170.5,
+      "median_cm_s": 14.7
+    },
+    "Idle": {
+      "contact_samples": 114,
+      "mean_cm_s": 0.9,
+      "median_cm_s": 0.3
+    },
+    "Idle [transition]": {
+      "contact_samples": 34,
+      "mean_cm_s": 1.3,
+      "median_cm_s": 0.3
+    },
+    "Run": {
+      "contact_samples": 8,
+      "mean_cm_s": 12.1,
+      "median_cm_s": 14.3
+    },
+    "Run - change direction": {
+      "contact_samples": 5,
+      "mean_cm_s": 14.4,
+      "median_cm_s": 14.6
+    },
+    "Run - change direction [transition]": {
+      "contact_samples": 4,
+      "mean_cm_s": 72.9,
+      "median_cm_s": 102.4
+    },
+    "Run [transition]": {
+      "contact_samples": 13,
+      "mean_cm_s": 140.6,
+      "median_cm_s": 113.8
+    },
+    "Sprint": {
+      "contact_samples": 12,
+      "mean_cm_s": 26.6,
+      "median_cm_s": 23.0
+    },
+    "Sprint [transition]": {
+      "contact_samples": 7,
+      "mean_cm_s": 455.8,
+      "median_cm_s": 175.8
+    },
+    "Stand to crouch": {
+      "contact_samples": 48,
+      "mean_cm_s": 2.8,
+      "median_cm_s": 0.3
+    },
+    "Stand to crouch [transition]": {
+      "contact_samples": 36,
+      "mean_cm_s": 17.0,
+      "median_cm_s": 18.5
+    },
+    "Stop": {
+      "contact_samples": 90,
+      "mean_cm_s": 1.0,
+      "median_cm_s": 0.3
+    },
+    "Stop [transition]": {
+      "contact_samples": 53,
+      "mean_cm_s": 68.7,
+      "median_cm_s": 1.6
+    },
+    "Strafe run -90 deg": {
+      "contact_samples": 15,
+      "mean_cm_s": 89.2,
+      "median_cm_s": 100.3
+    },
+    "Strafe run -90 deg [transition]": {
+      "contact_samples": 6,
+      "mean_cm_s": 211.1,
+      "median_cm_s": 169.3
+    },
+    "Strafe run 180 deg": {
+      "contact_samples": 6,
+      "mean_cm_s": 76.6,
+      "median_cm_s": 16.5
+    },
+    "Strafe run 180 deg [transition]": {
+      "contact_samples": 6,
+      "mean_cm_s": 87.3,
+      "median_cm_s": 18.3
+    },
+    "Strafe run 90 deg": {
+      "contact_samples": 19,
+      "mean_cm_s": 61.4,
+      "median_cm_s": 69.8
+    },
+    "Strafe run 90 deg [transition]": {
+      "contact_samples": 8,
+      "mean_cm_s": 216.1,
+      "median_cm_s": 249.1
+    },
+    "Strafe walk -135 deg": {
+      "contact_samples": 18,
+      "mean_cm_s": 60.3,
+      "median_cm_s": 42.0
+    },
+    "Strafe walk -135 deg [transition]": {
+      "contact_samples": 17,
+      "mean_cm_s": 65.3,
+      "median_cm_s": 40.9
+    },
+    "Strafe walk -45 deg": {
+      "contact_samples": 18,
+      "mean_cm_s": 14.7,
+      "median_cm_s": 6.2
+    },
+    "Strafe walk -45 deg [transition]": {
+      "contact_samples": 18,
+      "mean_cm_s": 66.5,
+      "median_cm_s": 17.8
+    },
+    "Strafe walk -90 deg": {
+      "contact_samples": 22,
+      "mean_cm_s": 40.6,
+      "median_cm_s": 25.2
+    },
+    "Strafe walk -90 deg [transition]": {
+      "contact_samples": 23,
+      "mean_cm_s": 93.9,
+      "median_cm_s": 34.0
+    },
+    "Strafe walk 0 deg": {
+      "contact_samples": 17,
+      "mean_cm_s": 20.3,
+      "median_cm_s": 3.0
+    },
+    "Strafe walk 0 deg [transition]": {
+      "contact_samples": 24,
+      "mean_cm_s": 39.2,
+      "median_cm_s": 46.5
+    },
+    "Strafe walk 135 deg": {
+      "contact_samples": 17,
+      "mean_cm_s": 53.6,
+      "median_cm_s": 39.6
+    },
+    "Strafe walk 135 deg [transition]": {
+      "contact_samples": 17,
+      "mean_cm_s": 76.7,
+      "median_cm_s": 54.7
+    },
+    "Strafe walk 180 deg": {
+      "contact_samples": 17,
+      "mean_cm_s": 51.8,
+      "median_cm_s": 37.8
+    },
+    "Strafe walk 180 deg [transition]": {
+      "contact_samples": 17,
+      "mean_cm_s": 68.1,
+      "median_cm_s": 43.0
+    },
+    "Strafe walk 45 deg": {
+      "contact_samples": 18,
+      "mean_cm_s": 20.3,
+      "median_cm_s": 1.4
+    },
+    "Strafe walk 45 deg [transition]": {
+      "contact_samples": 18,
+      "mean_cm_s": 59.0,
+      "median_cm_s": 8.7
+    },
+    "Strafe walk 90 deg": {
+      "contact_samples": 23,
+      "mean_cm_s": 44.7,
+      "median_cm_s": 19.4
+    },
+    "Strafe walk 90 deg [transition]": {
+      "contact_samples": 22,
+      "mean_cm_s": 70.1,
+      "median_cm_s": 33.7
+    },
+    "Turn 180 in place": {
+      "contact_samples": 60,
+      "mean_cm_s": 55.6,
+      "median_cm_s": 12.5
+    },
+    "Turn 180 in place [transition]": {
+      "contact_samples": 36,
+      "mean_cm_s": 96.3,
+      "median_cm_s": 59.8
+    },
+    "Turn 90 in place": {
+      "contact_samples": 60,
+      "mean_cm_s": 6.5,
+      "median_cm_s": 0.1
+    },
+    "Turn 90 in place [transition]": {
+      "contact_samples": 27,
+      "mean_cm_s": 64.9,
+      "median_cm_s": 31.7
+    },
+    "Walk - start": {
+      "contact_samples": 72,
+      "mean_cm_s": 19.5,
+      "median_cm_s": 4.7
+    },
+    "Walk - start [transition]": {
+      "contact_samples": 24,
+      "mean_cm_s": 39.5,
+      "median_cm_s": 44.8
+    },
+    "Walk - stop": {
+      "contact_samples": 36,
+      "mean_cm_s": 0.9,
+      "median_cm_s": 0.4
+    },
+    "Walk - stop [transition]": {
+      "contact_samples": 30,
+      "mean_cm_s": 33.1,
+      "median_cm_s": 2.9
+    }
+  },
+  "seconds": 46.8666666666666
+}
