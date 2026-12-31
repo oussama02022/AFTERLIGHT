@@ -1,0 +1,59 @@
+# Copy once to .github/workflows/ethan-cole-build.yml on branch art/ethan-cole.
+# After that, any push under tools/blender/ on this branch runs it.
+name: Ethan Cole build
+on:
+  push:
+    branches: [art/ethan-cole]
+    paths:
+      - tools/blender/**
+      - .github/workflows/ethan-cole-build.yml
+permissions: {}
+concurrency:
+  group: ethan-cole-build
+jobs:
+  build:
+    # runs downloaded code: read-only, no stored credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash tools/blender/ci_build.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ethan-output
+          path: out
+  publish:
+    # only job with write access; runs no downloaded tools
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ethan-output
+          path: /tmp/out
+      - name: Commit allowed files
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          dest="$GITHUB_WORKSPACE/art/characters/ethan-cole/head-test"
+          mkdir -p "$dest"
+          cd /tmp/out
+          find . -type f -size -50M -regextype posix-extended -regex '\./(renders|source|exports|textures)/[^/]+\.(png|blend|glb|json|log|txt)' -exec cp --parents {} "$dest/" \;
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add art/characters/ethan-cole/head-test
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "art(ethan-cole): head test output (build $BUILD_RESULT)"
+          git pull --rebase
+          git push

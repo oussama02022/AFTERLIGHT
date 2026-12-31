@@ -1,0 +1,190 @@
+{
+  "blender": "4.5.18 LTS",
+  "stage": "head quality test (not game optimised)",
+  "landmarks": {
+    "eye_z": 1.6650058031082153,
+    "eye_y": -0.13824722170829773,
+    "mouth_z": 1.5930127569198609,
+    "chin_z": 1.540169358253479,
+    "lips_group_used": true
+  },
+  "face_targets": {
+    "head": {
+      "head-square": 0.25,
+      "head-rectangular": 0.2,
+      "head-fat-decr": 0.3,
+      "head-age-incr": 0.12
+    },
+    "chin": {
+      "chin-width-incr": 0.3,
+      "chin-prominent-incr": 0.2,
+      "chin-bones-incr": 0.4,
+      "chin-height-incr": 0.12,
+      "chin-cleft-incr": 0.15
+    },
+    "nose": {
+      "nose-hump-incr": 0.3,
+      "nose-width1-incr": 0.1,
+      "nose-point-down": 0.12,
+      "nose-scale-depth-incr": 0.1
+    },
+    "mouth": {
+      "mouth-scale-horiz-incr": 0.1,
+      "mouth-upperlip-volume-decr": 0.15,
+      "mouth-lowerlip-volume-incr": 0.1,
+      "mouth-cupidsbow-incr": 0.2,
+      "mouth-angles-down": 0.08
+    },
+    "cheek": {
+      "l-cheek-bones-incr": 0.35,
+      "r-cheek-bones-incr": 0.3255,
+      "l-cheek-volume-decr": 0.35,
+      "r-cheek-volume-decr": 0.3255,
+      "l-cheek-inner-decr": 0.2,
+      "r-cheek-inner-decr": 0.18600000000000003
+    },
+    "eyes": {
+      "l-eye-scale-decr": 0.1,
+      "r-eye-scale-decr": 0.09300000000000001,
+      "l-eye-height2-decr": 0.2,
+      "r-eye-height2-decr": 0.18600000000000003,
+      "l-eye-bag-incr": 0.2,
+      "r-eye-bag-incr": 0.18600000000000003,
+      "l-eye-eyefold-down": 0.15,
+      "r-eye-eyefold-down": 0.1395,
+      "l-eye-push1-in": 0.2,
+      "r-eye-push1-in": 0.18600000000000003
+    },
+    "ears": {
+      "l-ear-lobe-decr": 0.1,
+      "r-ear-lobe-decr": 0.09300000000000001,
+      "l-ear-scale-decr": 0.08,
+      "r-ear-scale-decr": 0.07440000000000001,
+      "l-ear-rot-backward": 0.1,
+      "r-ear-rot-backward": 0.09300000000000001
+    }
+  },
+  "skin_source": "skin_young_caucasian_male.jpg",
+  "parts": {
+    "Ethan_Head": {
+      "vertices": 18485,
+      "triangles": 36844,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 124,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Skin_PBR"
+      ]
+    },
+    "Ethan_Eyes": {
+      "vertices": 1064,
+      "triangles": 2040,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 80,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Eye"
+      ]
+    },
+    "Ethan_Lashes": {
+      "vertices": 250,
+      "triangles": 368,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 124,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_lash_hair"
+      ]
+    },
+    "Ethan_Hair_Base": {
+      "vertices": 11001,
+      "triangles": 21504,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 496,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_ScalpHair"
+      ]
+    },
+    "Ethan_Hair_Locks": {
+      "vertices": 25245,
+      "triangles": 43680,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 6588,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_HairLock"
+      ]
+    },
+    "Ethan_Hair_Cards": {
+      "vertices": 34040,
+      "triangles": 52096,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 15392,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_HairCard"
+      ]
+    },
+    "Ethan_Beard_Base": {
+      "vertices": 8948,
+      "triangles": 17236,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 654,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardBase"
+      ]
+    },
+    "Ethan_Beard_Outer": {
+      "vertices": 8948,
+      "triangles": 17236,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 654,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardOuter"
+      ]
+    },
+    "Ethan_Beard_Cards": {
+      "vertices": 4230,
+      "triangles": 4512,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 3384,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardCard"
+      ]
+    },
+    "Ethan_Moustache": {
+      "vertices": 462,
+      "triangles": 800,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 120,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Moustache"
+      ]
+    },
+    "Ethan_Moustache_Cards": {
+      "vertices": 1560,
+      "triangles": 1664,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 1248,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardCard"
+      ]
+    },
+    "Ethan_Brows": {
+      "vertices": 594,
+      "triangles": 1024,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 160,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_brow_hair"
+      ]
+    }
+  }
+}
