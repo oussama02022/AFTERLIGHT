@@ -6,11 +6,11 @@
     "scalp_points_uncovered": 1,
     "clipping": {
       "Ethan_Beard_Base": {
-        "deepest_mm": 0.06,
+        "deepest_mm": 0.02,
         "share_below_1mm": 0.0
       },
       "Ethan_Beard_Cards": {
-        "deepest_mm": 0,
+        "deepest_mm": 0.16,
         "share_below_1mm": 0.0
       },
       "Ethan_Beard_Outer": {
@@ -30,11 +30,11 @@
         "share_below_1mm": 0.0
       },
       "Ethan_Moustache": {
-        "deepest_mm": 0.1,
+        "deepest_mm": 0.12,
         "share_below_1mm": 0.0
       },
       "Ethan_Moustache_Cards": {
-        "deepest_mm": 0.05,
+        "deepest_mm": 0.04,
         "share_below_1mm": 0.0
       }
     },
@@ -60,16 +60,6 @@
       "uv_layers": 1,
       "materials": [
         "Ethan_Eye"
-      ]
-    },
-    "Ethan_Brows": {
-      "vertices": 124,
-      "triangles": 192,
-      "degenerate_faces": 0,
-      "non_manifold_edges": 52,
-      "uv_layers": 1,
-      "materials": [
-        "Ethan_brow_hair"
       ]
     },
     "Ethan_Lashes": {
@@ -123,30 +113,30 @@
       ]
     },
     "Ethan_Beard_Base": {
-      "vertices": 8975,
-      "triangles": 17328,
+      "vertices": 8948,
+      "triangles": 17236,
       "degenerate_faces": 0,
-      "non_manifold_edges": 612,
+      "non_manifold_edges": 654,
       "uv_layers": 1,
       "materials": [
         "Ethan_BeardBase"
       ]
     },
     "Ethan_Beard_Outer": {
-      "vertices": 8975,
-      "triangles": 17328,
+      "vertices": 8948,
+      "triangles": 17236,
       "degenerate_faces": 0,
-      "non_manifold_edges": 612,
+      "non_manifold_edges": 654,
       "uv_layers": 1,
       "materials": [
         "Ethan_BeardOuter"
       ]
     },
     "Ethan_Beard_Cards": {
-      "vertices": 4365,
-      "triangles": 4656,
+      "vertices": 4230,
+      "triangles": 4512,
       "degenerate_faces": 0,
-      "non_manifold_edges": 3492,
+      "non_manifold_edges": 3384,
       "uv_layers": 1,
       "materials": [
         "Ethan_BeardCard"
@@ -171,6 +161,16 @@
       "materials": [
         "Ethan_BeardCard"
       ]
+    },
+    "Ethan_Brows": {
+      "vertices": 594,
+      "triangles": 1024,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 160,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_brow_hair"
+      ]
     }
   },
   "glb_images": {
@@ -187,10 +187,10 @@
       1536
     ],
     "brow_hair": [
-      512,
-      512
+      1024,
+      256
     ],
-    "eyes_brown": [
+    "eyes_deep_brown": [
       1024,
       1024
     ],
@@ -235,7 +235,7 @@
       2048
     ]
   },
-  "blend_bytes": 32039051,
-  "glb_bytes": 30368456,
+  "blend_bytes": 33351409,
+  "glb_bytes": 31620808,
   "problems": []
 }

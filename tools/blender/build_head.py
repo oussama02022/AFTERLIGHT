@@ -1,5 +1,6 @@
 """Ethan Cole HEAD quality test: MPFB base + face targets + scripted surface detail,
 baked skin maps, asset eyes/brows/lashes, clump-modelled hair and beard (hair.py). Neck-up only.
+The masculine sculpt (masculine.py) and the brows (hair.build) are our own, not presets.
 
 Env: OUT (output folder), ASSETS (unzipped makehuman_system_assets or the fetch_assets.py output).
 """
@@ -12,10 +13,12 @@ from pathlib import Path
 import bpy  # must precede addon_utils when run through the pip "bpy" module
 import addon_utils
 import bmesh
+import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import hair  # noqa: E402
+import masculine  # noqa: E402
 from head_common import mesh_stats, shot, studio  # noqa: E402
 
 OUT = Path(os.environ["OUT"])
@@ -84,9 +87,8 @@ def add(kind, mhclo):
 
 
 eyes_file = find("high-poly.mhclo")
-brow_file = find("eyebrow001.mhclo")
 lash_file = find("eyelashes01.mhclo")
-eyes, brows, lashes = add("eyes", eyes_file), add("eyebrows", brow_file), add("eyelashes", lash_file)
+eyes, lashes = add("eyes", eyes_file), add("eyelashes", lash_file)
 bpy.context.view_layer.update()
 
 
@@ -101,8 +103,8 @@ def freeze(obj, name):
 
 
 head = freeze(body, "Ethan_Head")
-eyes_s, brows_s, lashes_s = freeze(eyes, "Ethan_Eyes"), freeze(brows, "Ethan_Brows"), freeze(lashes, "Ethan_Lashes")
-for o in (eyes, brows, lashes):
+eyes_s, lashes_s = freeze(eyes, "Ethan_Eyes"), freeze(lashes, "Ethan_Lashes")
+for o in (eyes, lashes):
     bpy.data.objects.remove(o, do_unlink=True)
 body.hide_render = True
 body.hide_set(True)  # kept in the .blend as the editable source (shape keys)
@@ -168,12 +170,19 @@ for v, n in zip(head.data.vertices, normals):
     v.co.x += .0009 * g(p, (0, nose.y + .012, eye_z - .015), .014, .02, .018)  # old nose break
 
 
+# ---------- masculine sculpt: moves skin, lids, lashes and brows together ----------
+masculine.sculpt([head, lashes_s], {"ex": ex, "eye_y": eye_y, "eye_z": eye_z, "mouth_z": mouth_z, "chin_z": chin_z})
+mouth_z -= .0004
+chin_z = min(p.co.z for p in head.data.vertices if abs(p.co.x) < .012 and p.co.y < eye_y + .02 and p.co.z > chin_z - .012)
+
+
 # ---------- regions: the hair system defines where skin is shaded under hair ----------
 lm = {"eye_y": eye_y, "eye_z": eye_z}
 regions = hair.Head(head, lm)
 
 
 # ---------- skin: build, bake, rebuild as image-based PBR ----------
+lip_index = head.vertex_groups["lips"].index
 tone = head.data.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
 for i, v in enumerate(head.data.vertices):
     p = v.co
@@ -184,6 +193,12 @@ for i, v in enumerate(head.data.vertices):
     c = c.lerp(Vector((c.x, c.y * .90, c.z * .90)), min(red, 1) * .6)
     bags = sum(g(p, (s * ex, eye_y - .008, eye_z - .017), .016, .02, .006) for s in (-1, 1))
     c = c.lerp(c * .86, min(bags, 1))
+    lips = any(g_.group == lip_index and g_.weight > .5 for g_ in v.groups)
+    if lips:
+        c = Vector((c.x * .88, c.y * .93, c.z * .93))                      # no rosy lips
+    elif p.z < eye_z + .05:
+        shade = math.exp(-(((p.z - mouth_z + .012) / .040) ** 2)) * (p.y < eye_y + .07)
+        c = c.lerp(Vector((c.x * .84, c.y * .84, c.z * .86)), shade * .6)    # beard shadow
     tone.data[i].color = (c.x, c.y, c.z, 1.0)
 
 
@@ -211,8 +226,8 @@ skin_src = diffuse_of(find("young_caucasian_male.mhmat"))
 m, N, L, B = new_material("Skin_Source")
 color = tex(N, skin_src)
 hsv = N.new("ShaderNodeHueSaturation")
-hsv.inputs["Saturation"].default_value = .94
-hsv.inputs["Value"].default_value = .93
+hsv.inputs["Saturation"].default_value = .90
+hsv.inputs["Value"].default_value = .86
 attr = N.new("ShaderNodeAttribute")
 attr.attribute_name = "tone"
 mul = N.new("ShaderNodeMixRGB")
@@ -221,7 +236,6 @@ mul.inputs["Fac"].default_value = 1.0
 L.new(color.outputs["Color"], hsv.inputs["Color"])
 L.new(hsv.outputs["Color"], mul.inputs["Color1"])
 L.new(attr.outputs["Color"], mul.inputs["Color2"])
-L.new(mul.outputs["Color"], B.inputs["Base Color"])
 coord = N.new("ShaderNodeTexCoord")
 
 
@@ -232,14 +246,33 @@ def noise(scale):
     return n
 
 
+
+
+def mottle(colour, scale, low, high):
+    """Multiply the colour by fine noise: pores, sun spots and uneven tone."""
+    ramp = N.new("ShaderNodeMapRange")
+    ramp.inputs["From Min"].default_value = .35
+    ramp.inputs["From Max"].default_value = .65
+    ramp.inputs["To Min"].default_value = low
+    ramp.inputs["To Max"].default_value = high
+    L.new(noise(scale).outputs["Fac"], ramp.inputs["Value"])
+    mix = N.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 1.0
+    L.new(colour, mix.inputs["Color1"])
+    L.new(ramp.outputs["Result"], mix.inputs["Color2"])
+    return mix.outputs["Color"]
+
+
+L.new(mottle(mottle(mul.outputs["Color"], 70, .92, 1.04), 620, .88, 1.05), B.inputs["Base Color"])
 rough = N.new("ShaderNodeMapRange")
-rough.inputs["To Min"].default_value = .36
-rough.inputs["To Max"].default_value = .60
+rough.inputs["To Min"].default_value = .44
+rough.inputs["To Max"].default_value = .68
 L.new(noise(140).outputs["Fac"], rough.inputs["Value"])
 L.new(rough.outputs["Result"], B.inputs["Roughness"])
 bump = N.new("ShaderNodeBump")
-bump.inputs["Strength"].default_value = .35
-bump.inputs["Distance"].default_value = .0006
+bump.inputs["Strength"].default_value = .65
+bump.inputs["Distance"].default_value = .0008
 L.new(noise(850).outputs["Fac"], bump.inputs["Height"])
 L.new(bump.outputs["Normal"], B.inputs["Normal"])
 head.data.materials.clear()
@@ -299,13 +332,33 @@ def first_mhmat(folder):
     return sorted(folder.glob("*.mhmat"))[0]
 
 
-card_material(eyes_s, "Ethan_Eye", diffuse_of(find("brown.mhmat")), 0.07)
-card_material(brows_s, "Ethan_Brow", diffuse_of(first_mhmat(brow_file.parent)), 0.6)
+
+
+def deeper_brown(source):
+    """The stock iris reads red; pull its saturated pixels toward a darker, neutral brown."""
+    img = bpy.data.images.load(str(source))
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    rgb = px[:, :3]
+    sat = np.clip((rgb.max(1) - rgb.min(1)) * 4, 0, 1)[:, None]
+    brown = rgb.mean(1, keepdims=True) * np.array((1.05, .95, .72), np.float32)
+    px[:, :3] = rgb * (1 - sat) + brown * sat
+    res = bpy.data.images.new("eyes_deep_brown", w, h, alpha=True)
+    res.pixels.foreach_set(px.ravel())
+    res.filepath_raw = str(OUT / "textures" / "eyes_deep_brown.png")
+    res.file_format = "PNG"
+    res.save()
+    return res.filepath_raw
+
+
+card_material(eyes_s, "Ethan_Eye", deeper_brown(diffuse_of(find("brown.mhmat"))), 0.07)
 card_material(lashes_s, "Ethan_Lash", diffuse_of(first_mhmat(lash_file.parent)), 0.5)
 
 
 # ---------- hair, beard, brows, lashes ----------
-_, hair_parts = hair.build(head, lm, OUT, brows_s, lashes_s)
+_, hair_parts = hair.build(head, lm, OUT, lashes_s)
 
 # ---------- save, render, export ----------
 cam = studio(scene)
@@ -321,7 +374,7 @@ VIEWS = (("front", 0, c, .38, 0), ("three_quarter", 40, c, .38, 0), ("three_quar
 for name, az, target, fh, el in VIEWS:
     shot(scene, cam, OUT / "renders" / f"head_{name}.png", az, target, fh, el)
 
-parts = [head, eyes_s, brows_s, lashes_s, *hair_parts]
+parts = [head, eyes_s, lashes_s, *hair_parts]
 bpy.data.orphans_purge(do_recursive=True)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "source" / "ethan_head.blend"), compress=True)

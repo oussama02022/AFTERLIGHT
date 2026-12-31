@@ -618,7 +618,7 @@ class Beard:
     def moustache(self, core_mat, card_mat):
         core, cards = Builder(), Builder()
         for s in (-1, 1):
-            anchor = [(.0000, -.0617), (.012, -.0615), (.022, -.0660), (.029, -.0740), (.032, -.0840)]
+            anchor = [(-.0022, -.0619), (.012, -.0615), (.022, -.0660), (.029, -.0740), (.032, -.0840)]
             path = []
             for i in range(21):
                 x, Z = catmull(anchor, i / 20)
@@ -649,9 +649,51 @@ class Beard:
         return [core.object("Ethan_Moustache", core_mat), cards.object("Ethan_Moustache_Cards", card_mat)]
 
 
+# ---------------------------------------------------------------- brows (our own, no preset)
+# (|x|, height above the eyes, half width): straight, low and thick, thinning at the tail
+BROW = [(.0095, .0150, .0036), (.017, .0165, .0046), (.028, .0180, .0045), (.040, .0192, .0037),
+        (.048, .0180, .0025), (.056, .0148, .0007)]
+
+
+def build_brows(head, out, rng):
+    W, H = 1024, 256
+    cv = Canvas(W, H, DARK * .8)
+    uu, vv = np.linspace(0, 1, W)[None, :], np.linspace(0, 1, H)[:, None]
+    core = np.clip(1 - np.abs(vv - .5) / .36, 0, 1) * np.clip(uu / .10, 0, 1) * np.clip((1 - uu) / .25, 0, 1)
+    cv.a = (.54 * np.clip(core * 1.8, 0, 1)).astype(np.float32)     # solid body under the single hairs
+    for k in range(2400):
+        u = rng.uniform(.0, .96)
+        v = .5 + max(min(rng.normal(0, .19), .46), -.46)
+        angle = interp([(0, 1.15), (.18, .55), (.45, .16), (1, -.18)], u) - (v - .5) * .55   # up, then along, then down
+        ln = rng.uniform(50, 105)
+        x, y = u * W, v * H
+        pts = [(x, y), (x + math.cos(angle) * ln * .5, y + math.sin(angle) * ln * .42),
+               (x + math.cos(angle * .7) * ln, y + math.sin(angle * .7) * ln * .70)]
+        edge = smooth(0, .22, v) * smooth(0, .22, 1 - v) * smooth(-.04, .12, u) * smooth(0, .12, 1 - u)
+        cv.stroke(pts, shade(rng, -.22), min(.45 + edge, 1) * rng.uniform(.8, 1), rng.uniform(2.2, 3.8), tip=.45)
+    mat = material("Ethan_brow_hair", cv.image("brow_hair", out), None, .6)
+    b = Builder()
+    for s in (-1, 1):
+        rows = []
+        for i in range(33):
+            u = i / 32
+            x, z, half = catmull(BROW, u)
+            row = []
+            for j in range(9):
+                v = j / 8
+                origin = Vector((s * x, head.ey - .10, head.ez + z + (v - .5) * 2 * half * 1.25))
+                hit, _, face, _ = head.bvh.ray_cast(origin, Vector((0, 1, 0)), .2)
+                if hit is None:
+                    hit, _, face, _ = head.bvh.find_nearest(origin)
+                row.append((hit + head.normal_at(hit, face) * .0006, (u, v)))
+            rows.append(row)
+        b.grid(rows)
+    return b.object("Ethan_Brows", mat)
+
+
 # ---------------------------------------------------------------- entry point
 def tint_asset(obj, out, name, gain):
-    """Brows and lashes keep their licensed shape; colour and density join the hair palette."""
+    """Lashes keep their licensed shape; colour and density join the hair palette."""
     bsdf = obj.data.materials[0].node_tree.nodes["Principled BSDF"]
     src = bsdf.inputs["Base Color"].links[0].from_node.image
     w, h = src.size
@@ -666,7 +708,7 @@ def tint_asset(obj, out, name, gain):
     obj.data.materials.append(material("Ethan_" + name, cv.image(name, out), None, .6))
 
 
-def build(head_obj, lm, out, brows=None, lashes=None):
+def build(head_obj, lm, out, lashes=None):
     (out / "textures").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(34)          # texture grain only; geometry is fully designed
     head = Head(head_obj, lm)
@@ -689,7 +731,7 @@ def build(head_obj, lm, out, brows=None, lashes=None):
     parts.append(beard.cards(tuft_mat))
     stache_tex = card_texture(out, rng, "moustache_body", 1, 420, 112)
     parts += beard.moustache(material("Ethan_Moustache", stache_tex, None, .62), tuft_mat)
-    for obj, label, gain in ((brows, "brow_hair", 1.45), (lashes, "lash_hair", 1.2)):
-        if obj:
-            tint_asset(obj, out, label, gain)
+    if lashes:
+        tint_asset(lashes, out, "lash_hair", .80)                  # short, discreet lashes
+    parts.append(build_brows(head, out, rng))
     return head, parts
