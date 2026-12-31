@@ -1,0 +1,241 @@
+{
+  "blend_missing_objects": [],
+  "blend_unpacked_images": [],
+  "hair": {
+    "scalp_points_tested": 1002,
+    "scalp_points_uncovered": 1,
+    "clipping": {
+      "Ethan_Beard_Base": {
+        "deepest_mm": 0.06,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Beard_Cards": {
+        "deepest_mm": 0,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Beard_Outer": {
+        "deepest_mm": 0.6,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Hair_Base": {
+        "deepest_mm": 0,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Hair_Cards": {
+        "deepest_mm": 0.56,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Hair_Locks": {
+        "deepest_mm": 1.04,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Moustache": {
+        "deepest_mm": 0.1,
+        "share_below_1mm": 0.0
+      },
+      "Ethan_Moustache_Cards": {
+        "deepest_mm": 0.05,
+        "share_below_1mm": 0.0
+      }
+    },
+    "locks": [
+      {
+        "object": "Ethan_Hair_Locks",
+        "pieces": 111,
+        "floating": 0
+      },
+      {
+        "object": "Ethan_Hair_Cards",
+        "pieces": 296,
+        "floating": 0
+      }
+    ]
+  },
+  "glb_meshes": {
+    "Ethan_Eyes": {
+      "vertices": 1076,
+      "triangles": 2040,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 102,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Eye"
+      ]
+    },
+    "Ethan_Brows": {
+      "vertices": 124,
+      "triangles": 192,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 52,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_brow_hair"
+      ]
+    },
+    "Ethan_Lashes": {
+      "vertices": 250,
+      "triangles": 368,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 124,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_lash_hair"
+      ]
+    },
+    "Ethan_Head": {
+      "vertices": 25481,
+      "triangles": 36844,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 16872,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Skin_PBR"
+      ]
+    },
+    "Ethan_Hair_Base": {
+      "vertices": 11001,
+      "triangles": 21504,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 496,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_ScalpHair"
+      ]
+    },
+    "Ethan_Hair_Locks": {
+      "vertices": 25245,
+      "triangles": 43680,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 6588,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_HairLock"
+      ]
+    },
+    "Ethan_Hair_Cards": {
+      "vertices": 34040,
+      "triangles": 52096,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 15392,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_HairCard"
+      ]
+    },
+    "Ethan_Beard_Base": {
+      "vertices": 8975,
+      "triangles": 17328,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 612,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardBase"
+      ]
+    },
+    "Ethan_Beard_Outer": {
+      "vertices": 8975,
+      "triangles": 17328,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 612,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardOuter"
+      ]
+    },
+    "Ethan_Beard_Cards": {
+      "vertices": 4365,
+      "triangles": 4656,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 3492,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardCard"
+      ]
+    },
+    "Ethan_Moustache": {
+      "vertices": 462,
+      "triangles": 800,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 120,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_Moustache"
+      ]
+    },
+    "Ethan_Moustache_Cards": {
+      "vertices": 1560,
+      "triangles": 1664,
+      "degenerate_faces": 0,
+      "non_manifold_edges": 1248,
+      "uv_layers": 1,
+      "materials": [
+        "Ethan_BeardCard"
+      ]
+    }
+  },
+  "glb_images": {
+    "beard_base": [
+      2048,
+      1536
+    ],
+    "beard_cards": [
+      1024,
+      1024
+    ],
+    "beard_outer": [
+      2048,
+      1536
+    ],
+    "brow_hair": [
+      512,
+      512
+    ],
+    "eyes_brown": [
+      1024,
+      1024
+    ],
+    "hair_cards": [
+      1024,
+      1024
+    ],
+    "hair_lock": [
+      512,
+      1024
+    ],
+    "hair_lock_normal": [
+      512,
+      1024
+    ],
+    "hair_scalp": [
+      2048,
+      2048
+    ],
+    "hair_scalp_normal": [
+      2048,
+      2048
+    ],
+    "lash_hair": [
+      512,
+      512
+    ],
+    "moustache_body": [
+      256,
+      1024
+    ],
+    "skin_basecolor": [
+      2048,
+      2048
+    ],
+    "skin_normal": [
+      2048,
+      2048
+    ],
+    "skin_roughness": [
+      2048,
+      2048
+    ]
+  },
+  "blend_bytes": 32039051,
+  "glb_bytes": 30368456,
+  "problems": []
+}

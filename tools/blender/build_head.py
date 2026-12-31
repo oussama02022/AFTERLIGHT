@@ -1,27 +1,25 @@
 """Ethan Cole HEAD quality test: MPFB base + face targets + scripted surface detail,
-baked skin maps, asset eyes/brows/lashes, generated hair and stubble. Neck-up only.
+baked skin maps, asset eyes/brows/lashes, clump-modelled hair and beard (hair.py). Neck-up only.
 
-Env: OUT (output folder), ASSETS (unzipped makehuman_system_assets).
-Status: never run.
+Env: OUT (output folder), ASSETS (unzipped makehuman_system_assets or the fetch_assets.py output).
 """
 import json
 import math
 import os
-import random
 import sys
 from pathlib import Path
 
+import bpy  # must precede addon_utils when run through the pip "bpy" module
 import addon_utils
 import bmesh
-import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
+import hair  # noqa: E402
 from head_common import mesh_stats, shot, studio  # noqa: E402
 
 OUT = Path(os.environ["OUT"])
 ASSETS = Path(os.environ["ASSETS"])
-random.seed(34)
 
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
@@ -170,32 +168,9 @@ for v, n in zip(head.data.vertices, normals):
     v.co.x += .0009 * g(p, (0, nose.y + .012, eye_z - .015), .014, .02, .018)  # old nose break
 
 
-# ---------- regions ----------
-def ramp(x, a, b):
-    return min(max((x - a) / (b - a), 0.0), 1.0)
-
-
-def scalp(p):
-    y = p.y - eye_y
-    line = [(-1, .066), (.025, .064), (.06, .040), (.095, .034), (.13, -.050), (1, -.055)]
-    for (y0, z0), (y1, z1) in zip(line, line[1:]):
-        if y0 <= y <= y1:
-            h = z0 + (z1 - z0) * (y - y0) / (y1 - y0)
-            return ramp(p.z - eye_z - h, -.003, .006)
-    return 0.0
-
-
-def beard(p):
-    if p.y > eye_y + .085 or p.z < chin_z - .03:
-        return 0.0
-    if (p.x / .029) ** 2 + ((p.z - mouth_z) / .010) ** 2 < 1:
-        return 0.0  # lips
-    if abs(p.x) < .019 and p.z > nose.z - .010:
-        return 0.0  # nostrils
-    top = nose.z - .008 + ramp(abs(p.x), .045, .065) * (eye_z - nose.z)
-    if abs(p.x) > .045 and p.z > nose.z - .03 and p.y < eye_y + .045:
-        return 0.0  # upper cheek stays clear
-    return ramp(top - p.z, 0, .006) * ramp(p.z - chin_z + .03, 0, .02)
+# ---------- regions: the hair system defines where skin is shaded under hair ----------
+lm = {"eye_y": eye_y, "eye_z": eye_z}
+regions = hair.Head(head, lm)
 
 
 # ---------- skin: build, bake, rebuild as image-based PBR ----------
@@ -203,8 +178,8 @@ tone = head.data.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
 for i, v in enumerate(head.data.vertices):
     p = v.co
     c = Vector((1.0, 1.0, 1.0))
-    c = c.lerp(Vector((.74, .73, .74)), beard(p) * .8)
-    c = c.lerp(Vector((.45, .38, .34)), scalp(p) * .85)
+    c = c.lerp(Vector((.66, .62, .60)), regions.beard_weight(p) * .8)
+    c = c.lerp(Vector((.45, .38, .34)), regions.scalp_weight(p) * .85)
     red = g(p, (0, nose.y, nose.z), .016, .02, .012) + sum(g(p, (s * .045, eye_y, nose.z), .02, .04, .018) for s in (-1, 1))
     c = c.lerp(Vector((c.x, c.y * .90, c.z * .90)), min(red, 1) * .6)
     bags = sum(g(p, (s * ex, eye_y - .008, eye_z - .017), .016, .02, .006) for s in (-1, 1))
@@ -329,74 +304,24 @@ card_material(brows_s, "Ethan_Brow", diffuse_of(first_mhmat(brow_file.parent)), 
 card_material(lashes_s, "Ethan_Lash", diffuse_of(first_mhmat(lash_file.parent)), 0.5)
 
 
-# ---------- generated hair and stubble (real ribbon geometry, exports to GLB) ----------
-def strands(name, weight, count, segments, width, length_of, flow_of, lift, color):
-    me = head.data
-    me.calc_loop_triangles()
-    tris, areas = [], []
-    for t in me.loop_triangles:
-        pts = [me.vertices[i].co for i in t.vertices]
-        c = centroid(pts)
-        w = weight(c)
-        if w > 0:
-            tris.append((pts, t.normal.copy()))
-            areas.append(t.area * w)
-    if not tris:
-        raise RuntimeError(f"empty region for {name}")
-    verts, faces = [], []
-    for pts, n in random.choices(tris, weights=areas, k=count):
-        a, b = random.random(), random.random()
-        if a + b > 1:
-            a, b = 1 - a, 1 - b
-        p = pts[0] + (pts[1] - pts[0]) * a + (pts[2] - pts[0]) * b
-        flow = flow_of(p)
-        flow = (flow - n * flow.dot(n)).normalized()
-        jitter = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1))) * .25
-        d = (flow + n * lift + jitter).normalized()
-        step = length_of(p) * random.uniform(.7, 1.25) / segments
-        side = d.cross(n).normalized() * width / 2
-        base = len(verts)
-        cur = p.copy()
-        for s in range(segments + 1):
-            taper = 1 - .85 * s / segments
-            verts += [cur - side * taper, cur + side * taper]
-            cur = cur + d * step
-            d = (d * .75 + flow * .25 - n * .08).normalized()
-        for s in range(segments):
-            i = base + 2 * s
-            faces.append((i, i + 1, i + 3, i + 2))
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(verts, [], faces)
-    mesh.update()
-    obj = bpy.data.objects.new(name, mesh)
-    scene.collection.objects.link(obj)
-    m, _, _, B = new_material(name + "_Mat")
-    B.inputs["Base Color"].default_value = (*color, 1)
-    B.inputs["Roughness"].default_value = .42
-    mesh.materials.append(m)
-    return obj
-
-
-top = lambda p: ramp(p.z - eye_z, .05, .095)
-hair = strands("Ethan_Hair", scalp, 30000, 3, .00028,
-               lambda p: .007 + .022 * top(p),
-               lambda p: Vector((.25, -1, -.15)) if top(p) > .5 else Vector((0, .25, -1)),
-               .35, (.028, .016, .009))
-stubble = strands("Ethan_Beard", beard, 9000, 2, .00012,
-                  lambda p: .0035, lambda p: Vector((p.x * 3, -.1, -1)), .7, (.035, .022, .014))
+# ---------- hair, beard, brows, lashes ----------
+_, hair_parts = hair.build(head, lm, OUT, brows_s, lashes_s)
 
 # ---------- save, render, export ----------
 cam = studio(scene)
+scene.cycles.transparent_max_bounces = 48  # stacked alpha cards turn black otherwise
 for d in ("renders", "source", "exports"):
     (OUT / d).mkdir(parents=True, exist_ok=True)
-c = Vector((0, eye_y + .07, eye_z - .03))
-face = Vector((0, eye_y, eye_z - .035))
-for name, az, target, fh, el in (("front", 0, c, .42, 0), ("side", 90, c, .42, 0), ("three_quarter", 40, c, .42, 0),
-                                 ("back", 180, c, .42, 0), ("face_closeup", 12, face, .23, 0),
-                                 ("hair_beard_closeup", 58, c, .26, 8), ("game_camera", 25, c, .42, 50)):
+c = Vector((0, eye_y + .07, eye_z - .025))
+face = Vector((0, eye_y, eye_z - .055))
+temple = Vector((0, eye_y + .06, eye_z + .01))
+VIEWS = (("front", 0, c, .38, 0), ("three_quarter", 40, c, .38, 0), ("three_quarter_right", -40, c, .38, 0),
+         ("side", 90, c, .38, 0), ("back", 180, c, .38, 0), ("game_camera", 25, c, .38, 50), ("top", 0, c, .34, 85),
+         ("beard_closeup", 14, face, .20, 0), ("temple_closeup", 72, temple, .21, 4))
+for name, az, target, fh, el in VIEWS:
     shot(scene, cam, OUT / "renders" / f"head_{name}.png", az, target, fh, el)
 
-parts = [head, eyes_s, brows_s, lashes_s, hair, stubble]
+parts = [head, eyes_s, brows_s, lashes_s, *hair_parts]
 bpy.data.orphans_purge(do_recursive=True)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "source" / "ethan_head.blend"), compress=True)

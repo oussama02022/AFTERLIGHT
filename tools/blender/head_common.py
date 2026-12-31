@@ -1,5 +1,6 @@
 """Shared lighting, camera and mesh helpers for the Ethan head test."""
 import math
+import os
 
 import bpy
 from mathutils import Vector
@@ -26,10 +27,11 @@ def studio(scene):
     scene.collection.objects.link(cam)
     scene.camera = cam
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 96
+    scene.cycles.samples = int(os.environ.get("SAMPLES", "96"))  # lower for previews
     scene.cycles.use_denoising = True
     scene.render.resolution_x = 900
     scene.render.resolution_y = 1100
+    scene.render.resolution_percentage = int(os.environ.get("RES", "100"))
     return cam
 
 
