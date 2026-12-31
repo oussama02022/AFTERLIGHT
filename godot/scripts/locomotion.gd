@@ -20,6 +20,9 @@ const WALK_PELVIS := 0.915   # m: the baked walk bobs 8 cm; flatten its peaks
 const PEAK_KEPT := 0.2
 const TOE_CLEARANCE := 0.022  # m: a travelling, unplanted foot passes this far above its rest height
 const REVERSE_ANGLE := 1.75  # rad: a strafe reversal sharper than this plants and restarts
+const SWING_CLEAR := 0.07   # m above rest height
+## fastest an airborne leg joint may turn (rad/s, about what a sprint needs); softens IK and clip-fade snaps
+const JOINT_SPEED := {"thigh": 15.0, "calf": 19.0, "foot": 16.0}
 
 # commands
 var move_dir := Vector3.ZERO  # world space, zero = stand
@@ -55,6 +58,7 @@ var _step := {"l": -1.0, "r": -1.0}   # progress of a corrective step, -1 = none
 var _step_from := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _flatten := 0.0
 var _ball_at := {}
+var _leg_q := {}   # leg rotations shown on the previous frame
 var lod := 0
 var _lod_meshes := [[], [], []]
 var _bone := {}
@@ -306,12 +310,34 @@ func step(dt: float) -> void:
 	var walking := state == "cycle" and _gait == "Walk"
 	_flatten = move_toward(_flatten, 1.0 if walking else 0.0, dt / 0.25)
 	_foot_lock(pose["c"], dt)
+	_limit_legs(dt)
 
 
 func _apply(pose: Dictionary) -> void:
 	for i in skeleton.get_bone_count():
 		skeleton.set_bone_pose_rotation(i, pose["q"][i])
 	skeleton.set_bone_pose_position(_bone["pelvis"], pose["p"])
+
+
+## Last pass, after the clip blend and every foot correction.
+func _limit_legs(dt: float) -> void:
+	var high := {}
+	for s in ["l", "r"]:
+		var ball: int = _bone["ball_" + s]
+		high[s] = _point_of("ball_" + s).y > skeleton.get_bone_global_rest(ball).origin.y + SWING_CLEAR
+	for joint: String in JOINT_SPEED:
+		for s in ["l", "r"]:
+			var bone: int = _bone[joint + "_" + s]
+			var q := skeleton.get_bone_pose_rotation(bone)
+			# a planted leg must hold its foot exactly, so only a leg in the air is limited
+			if _leg_q.has(bone) and _lock[s] == null and high[s]:
+				var before: Quaternion = _leg_q[bone]
+				var turned := before.angle_to(q)
+				var most: float = JOINT_SPEED[joint] * dt
+				if turned > most:
+					q = before.slerp(q, most / turned)
+					skeleton.set_bone_pose_rotation(bone, q)
+			_leg_q[bone] = q
 
 
 func _set_global_basis(bone: int, basis: Basis) -> void:
