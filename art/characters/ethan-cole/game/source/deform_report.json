@@ -1,0 +1,70 @@
+{
+  "after_weight_fix": {
+    "Idle": {
+      "hand_crossings": 0,
+      "other_crossings": 28,
+      "stretch_p99": 1.08,
+      "stretch_max": 1.7
+    },
+    "Walk": {
+      "hand_crossings": 0,
+      "other_crossings": 28,
+      "stretch_p99": 1.16,
+      "stretch_max": 2.27
+    },
+    "Run": {
+      "hand_crossings": 0,
+      "other_crossings": 40,
+      "stretch_p99": 1.24,
+      "stretch_max": 3.76
+    },
+    "TurnLeft": {
+      "hand_crossings": 0,
+      "other_crossings": 24,
+      "stretch_p99": 1.1,
+      "stretch_max": 1.77
+    },
+    "TurnRight": {
+      "hand_crossings": 0,
+      "other_crossings": 24,
+      "stretch_p99": 1.1,
+      "stretch_max": 1.77
+    },
+    "Aim": {
+      "hand_crossings": 0,
+      "other_crossings": 30,
+      "stretch_p99": 1.29,
+      "stretch_max": 2.29
+    },
+    "Shoot": {
+      "hand_crossings": 0,
+      "other_crossings": 30,
+      "stretch_p99": 1.29,
+      "stretch_max": 2.29
+    },
+    "CrouchDown": {
+      "hand_crossings": 0,
+      "other_crossings": 65,
+      "stretch_p99": 1.29,
+      "stretch_max": 3.8
+    },
+    "CrouchIdle": {
+      "hand_crossings": 0,
+      "other_crossings": 65,
+      "stretch_p99": 1.29,
+      "stretch_max": 3.8
+    },
+    "Start": {
+      "hand_crossings": 0,
+      "other_crossings": 28,
+      "stretch_p99": 1.16,
+      "stretch_max": 2.21
+    },
+    "Stop": {
+      "hand_crossings": 0,
+      "other_crossings": 28,
+      "stretch_p99": 1.16,
+      "stretch_max": 2.21
+    }
+  }
+}

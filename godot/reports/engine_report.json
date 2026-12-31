@@ -1,0 +1,228 @@
+{
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+  "bones": 53,
+  "clips": [
+    "Aim",
+    "CrouchDown",
+    "CrouchIdle",
+    "Idle",
+    "Run",
+    "Shoot",
+    "Start",
+    "Stop",
+    "TurnLeft",
+    "TurnRight",
+    "Walk"
+  ],
+  "lod_swap": {
+    "12": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.25,
+        "mean_diff_255": 0.36
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.44,
+        "mean_diff_255": 0.61
+      },
+      "character_px_tall": 135
+    },
+    "16": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.27,
+        "mean_diff_255": 0.37
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.52,
+        "mean_diff_255": 0.65
+      },
+      "character_px_tall": 101
+    },
+    "20": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.23,
+        "mean_diff_255": 0.37
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.42,
+        "mean_diff_255": 0.6
+      },
+      "character_px_tall": 81
+    },
+    "26": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.35,
+        "mean_diff_255": 0.37
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.6,
+        "mean_diff_255": 0.66
+      },
+      "character_px_tall": 62
+    },
+    "6": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.26,
+        "mean_diff_255": 0.38
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.45,
+        "mean_diff_255": 0.61
+      },
+      "character_px_tall": 271
+    },
+    "9": {
+      "LOD0_to_1": {
+        "changed_pct_of_box": 0.25,
+        "mean_diff_255": 0.36
+      },
+      "LOD1_to_2": {
+        "changed_pct_of_box": 0.43,
+        "mean_diff_255": 0.59
+      },
+      "character_px_tall": 180
+    }
+  },
+  "lod_sweep_switches": [
+    {
+      "distance_m": 12.8,
+      "from": 0,
+      "to": 1
+    },
+    {
+      "distance_m": 20.8,
+      "from": 1,
+      "to": 2
+    },
+    {
+      "distance_m": 19.2,
+      "from": 2,
+      "to": 1
+    },
+    {
+      "distance_m": 11.2,
+      "from": 1,
+      "to": 0
+    }
+  ],
+  "renderer": "mobile",
+  "stats": {
+    "room_only": {
+      "buffer_mem_mb": 14.0,
+      "draw_calls": 162,
+      "texture_mem_mb": 47.1,
+      "triangles_in_frame": 2484,
+      "video_mem_mb": 94.0
+    },
+    "room_plus_LOD0": {
+      "buffer_mem_mb": 14.0,
+      "draw_calls": 168,
+      "texture_mem_mb": 47.1,
+      "triangles_in_frame": 116424,
+      "video_mem_mb": 94.0
+    },
+    "room_plus_LOD1": {
+      "buffer_mem_mb": 14.0,
+      "draw_calls": 168,
+      "texture_mem_mb": 47.1,
+      "triangles_in_frame": 36852,
+      "video_mem_mb": 94.0
+    },
+    "room_plus_LOD2": {
+      "buffer_mem_mb": 14.0,
+      "draw_calls": 168,
+      "texture_mem_mb": 47.1,
+      "triangles_in_frame": 14852,
+      "video_mem_mb": 94.0
+    }
+  },
+  "textures": [
+    {
+      "bytes": 2796216,
+      "compressed": true,
+      "file": "ethan_LOD0_skin_color_2048.jpg",
+      "format": 17,
+      "lod": 0,
+      "size": "2048x2048"
+    },
+    {
+      "bytes": 699064,
+      "compressed": true,
+      "file": "ethan_LOD0_skin_normal_1024.jpg",
+      "format": 17,
+      "lod": 0,
+      "size": "1024x1024"
+    },
+    {
+      "bytes": 43704,
+      "compressed": true,
+      "file": "ethan_LOD0_eyes_256.jpg",
+      "format": 17,
+      "lod": 0,
+      "size": "256x256"
+    },
+    {
+      "bytes": 5592432,
+      "compressed": true,
+      "file": "ethan_LOD0_hair_atlas_2048.png",
+      "format": 19,
+      "lod": 0,
+      "size": "2048x2048"
+    },
+    {
+      "bytes": 699064,
+      "compressed": true,
+      "file": "ethan_LOD1_skin_color_1024.jpg",
+      "format": 17,
+      "lod": 1,
+      "size": "1024x1024"
+    },
+    {
+      "bytes": 174776,
+      "compressed": true,
+      "file": "ethan_LOD1_skin_normal_512.jpg",
+      "format": 17,
+      "lod": 1,
+      "size": "512x512"
+    },
+    {
+      "bytes": 10936,
+      "compressed": true,
+      "file": "ethan_LOD1_eyes_128.jpg",
+      "format": 17,
+      "lod": 1,
+      "size": "128x128"
+    },
+    {
+      "bytes": 1398128,
+      "compressed": true,
+      "file": "ethan_LOD1_hair_atlas_1024.png",
+      "format": 19,
+      "lod": 1,
+      "size": "1024x1024"
+    },
+    {
+      "bytes": 174776,
+      "compressed": true,
+      "file": "ethan_LOD2_skin_color_512.jpg",
+      "format": 17,
+      "lod": 2,
+      "size": "512x512"
+    },
+    {
+      "bytes": 2744,
+      "compressed": true,
+      "file": "ethan_LOD2_eyes_64.jpg",
+      "format": 17,
+      "lod": 2,
+      "size": "64x64"
+    },
+    {
+      "bytes": 349552,
+      "compressed": true,
+      "file": "ethan_LOD2_hair_atlas_512.png",
+      "format": 19,
+      "lod": 2,
+      "size": "512x512"
+    }
+  ]
+}
