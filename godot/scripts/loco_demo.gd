@@ -2,7 +2,7 @@ extends Node3D
 ## Scripted locomotion test on a 0.5 m checker floor. Args after `--`:
 ##   --view=game|front|back|left|right   --report=FILE
 
-var ethan := Locomotion.new()
+var ethan := EthanLocomotion.new()
 var camera := Camera3D.new()
 var view := "game"
 var report_path := ""
@@ -88,13 +88,15 @@ func _script() -> void:
 	var s := script_steps
 	s.append([2.5, "Idle", null, "walk", false, null])
 	s.append([3.0, "Walk - start", 0, "walk", false, null])
-	s.append([1.2, "Walk - stop", null, "walk", false, null])
+	s.append([1.6, "Walk - stop", null, "walk", false, null])
+	s.append([3.0, "Tactical walk", 90, "tactical", false, null])
+	s.append([1.8, "Tactical walk - stop", null, "tactical", false, null])
 	s.append([1.6, "Turn 90 in place", null, "walk", false, -90])
 	s.append([1.6, "Turn 180 in place", null, "walk", false, 90])
 	s.append([2.0, "Run", 90, "run", false, null])
 	s.append([1.2, "Run - change direction", 0, "run", false, null])
 	s.append([1.8, "Sprint", 0, "sprint", false, null])
-	s.append([1.2, "Stop", null, "run", false, null])
+	s.append([2.4, "Stop", null, "run", false, null])
 	s.append([1.4, "Stand to crouch", null, "walk", true, 0])
 	s.append([1.2, "Crouch idle", null, "walk", true, 0])
 	for d in [0, 45, 90, 135, 180, -135, -90, -45]:
