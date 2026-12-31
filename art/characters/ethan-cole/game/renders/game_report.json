@@ -1,0 +1,43 @@
+{
+  "levels": {
+    "LOD0": {
+      "body": 26756,
+      "hair_beard_brows": 29366,
+      "eyes": 848,
+      "total": 56970,
+      "materials": 4,
+      "texture_skin": 2048,
+      "texture_hair": 2048,
+      "glb_bytes": 5477324
+    },
+    "LOD1": {
+      "body": 11236,
+      "hair_beard_brows": 5612,
+      "eyes": 338,
+      "total": 17186,
+      "materials": 4,
+      "texture_skin": 1024,
+      "texture_hair": 1024,
+      "glb_bytes": 2013424
+    },
+    "LOD2": {
+      "body": 4012,
+      "hair_beard_brows": 2048,
+      "eyes": 126,
+      "total": 6186,
+      "materials": 4,
+      "texture_skin": 512,
+      "texture_hair": 512,
+      "glb_bytes": 657628
+    }
+  },
+  "bones": 53,
+  "clips": [
+    "Test_Aim",
+    "Test_ArmsLegs",
+    "Test_Bend",
+    "Test_Run",
+    "Test_Walk"
+  ],
+  "blend_bytes": 7160702
+}
