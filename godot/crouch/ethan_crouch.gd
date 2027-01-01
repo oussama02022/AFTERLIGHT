@@ -163,7 +163,13 @@ func step(dt: float) -> void:
 			handed = "sprint" if _speed > 4.2 and asked == "sprint" else ("run" if _speed > 2.1 else "walk")
 		asked = handed
 		var playing: String = loco._gait if held_move == Vector3.ZERO else ("Crouch" if low else NAMES[handed])
-		rate = clampf(_speed / SPEEDS[playing], 0.6, 1.8)
+		# while the base hands one gait over to another, its natural speed lies between the two
+		var natural: float = SPEEDS[playing]
+		rate = clampf(_speed / natural, 0.6, 1.8)
+		if held_move != Vector3.ZERO:  # the base is between two gaits for a moment: follow its blend
+			for i in 3:  # the blend advances by dt * rate, so solve for both together
+				natural = loco.cycle_speed(playing, dt * rate)
+				rate = clampf(_speed / natural, 0.6, 1.8)
 		if absf(_speed - target) > 0.01:
 			_guard_left = GUARD_TIME
 	else:
@@ -405,12 +411,12 @@ func _guard_feet(dt: float) -> void:
 		if _guard_left > 0.0:
 			g.on = true
 		var out := want
-		if feet[s].mode == "plant":
+		if feet[s].mode == "plant":  # on the floor
 			g.on = false
 			g.lift = 0.0
 		elif g.on:
 			var limit := (125.0 if loco.state == "stop" and loco._gait == "Sprint" else MAX_FOOT_ACCEL) * dt * dt
-			var chase: Vector3 = raw_v + (want - g.out - g.vel) * 0.35
+			var chase: Vector3 = raw_v + (want - g.out - raw_v) * 0.35  # position error, fed back gently
 			var vel: Vector3 = (g.vel as Vector3).move_toward(chase, limit)
 			out = want + ((g.out as Vector3) + vel - want).limit_length(0.3)
 			if _guard_left <= 0.0 and out.distance_to(want) < 0.006:

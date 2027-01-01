@@ -20,6 +20,10 @@ const LEG_CLEARANCE := 0.095
 const WALK_PELVIS := 0.915   # m: the baked walk bobs 8 cm; flatten its peaks
 const PEAK_KEPT := 0.2
 const TOE_CLEARANCE := 0.022  # m: a travelling, unplanted foot passes this far above its rest height
+# A gait change keeps both cycles running at the same phase and hands weight over; fading from a
+# frozen snapshot stopped a 5 m/s foot dead for one frame.
+const GAIT_BLEND := 0.16     # s, smoothing time of the hand-over
+const BLEND_CONE := 0.8     # rad off straight ahead; sharper turns keep the pose fade, which cannot cross the legs
 const REVERSE_ANGLE := 1.75  # rad: a strafe reversal sharper than this plants and restarts
 # Corrections are continuous: each one has a speed limit, so it eases in and out instead of popping.
 # A nearly straight leg makes the knee jump for tiny foot moves, so IK keeps it slightly bent.
@@ -53,6 +57,7 @@ var _clip := "Idle"
 var _t := 0.0
 var _phase := 0.0
 var _gait := "Walk"
+var _weights := {}   # gait -> [weight, weight rate], while cycling
 var _angle := 0.0
 var _crouched := false
 var _lead := "L"
@@ -164,11 +169,69 @@ func _root_at(clip_name: String, time: float) -> Vector3:  # x, z, yaw in degree
 
 
 func _cycle_blend() -> Array:
-	if _gait == "Sprint":
-		return [["Sprint_F", 1.0]]
+	var items := []
+	var total := 0.0
+	for g: String in _weights:
+		total += _weights[g][0]
 	var k := int(floor(fposmod(_angle, TAU) / (PI / 4.0))) % 8
 	var w := fposmod(_angle, PI / 4.0) / (PI / 4.0)
-	return [["%s_%s" % [_gait, DIRS[k]], 1.0 - w], ["%s_%s" % [_gait, DIRS[(k + 1) % 8]], w]]
+	for g: String in _weights:
+		var share: float = _weights[g][0] / total
+		if share <= 0.0:
+			continue
+		if g == "Sprint":
+			items.append(["Sprint_F", share])
+		else:
+			items.append(["%s_%s" % [g, DIRS[k]], (1.0 - w) * share])
+			if w > 0.0:  # straight along one direction needs one clip only
+				items.append(["%s_%s" % [g, DIRS[(k + 1) % 8]], w * share])
+	return items
+
+
+## Critically damped hand-over of weight to `gait`; safe to interrupt at any point.
+static func _blended(weights: Dictionary, gait: String, dt: float) -> Dictionary:
+	if weights.size() == 1 and weights.has(gait):  # steady gait, the usual frame
+		return weights
+	var omega := 2.0 / GAIT_BLEND
+	var x := omega * dt
+	var decay := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var out := {}
+	if not weights.has(gait):
+		weights = weights.merged({gait: [0.0, 0.0]})
+	for g: String in weights:
+		var goal := 1.0 if g == gait else 0.0
+		var off: float = weights[g][0] - goal
+		var temp: float = (weights[g][1] + omega * off) * dt
+		var w := maxf(goal + (off + temp) * decay, 0.0)
+		if g == gait or w >= 0.005:
+			out[g] = [w, (weights[g][1] - omega * temp) * decay]
+	return out
+
+
+## Share of running gaits (1 = legs may straighten fully), following the blend.
+func _fastness() -> float:
+	if state == "idle":
+		return 0.0
+	if state != "cycle":
+		return 1.0 if _gait == "Run" or _gait == "Sprint" else 0.0
+	var fast := 0.0
+	var total := 0.0
+	for g: String in _weights:
+		total += _weights[g][0]
+		if g == "Run" or g == "Sprint":
+			fast += _weights[g][0]
+	return fast / total
+
+
+## Forward speed the playing cycles were authored for, `ahead` seconds into the blend towards `gait`.
+func cycle_speed(gait: String, ahead: float) -> float:
+	var weights := _blended(_weights, gait, ahead)
+	var speed := 0.0
+	var total := 0.0
+	for g: String in weights:
+		speed += _meta[g + "_F"]["velocity"][1] * weights[g][0]
+		total += weights[g][0]
+	return speed / total
 
 
 func _nearest() -> String:
@@ -179,6 +242,8 @@ func _go(next: String, clip := "", fade := 0.2) -> void:
 	_fade = _last
 	_fade_t = 0.0
 	_fade_len = fade
+	if next == "cycle":
+		_weights = {_gait: [1.0, 0.0]}
 	state = next
 	_clip = clip
 	_t = 0.0
@@ -189,7 +254,14 @@ func _idle_clip() -> String:
 
 
 func _period() -> float:
-	return _gaits[_gait]["cycle_s"]
+	if state != "cycle":
+		return _gaits[_gait]["cycle_s"]
+	var period := 0.0
+	var total := 0.0
+	for g: String in _weights:
+		period += _gaits[g]["cycle_s"] * _weights[g][0]
+		total += _weights[g][0]
+	return period / total
 
 
 static func _toward(a: float, b: float, amount: float) -> float:
@@ -259,17 +331,22 @@ func step(dt: float) -> void:
 	elif state == "cycle":
 		if crouch != _crouched or (moving and want != _gait):
 			_crouched = crouch
-			if want == "Sprint":
-				_angle = 0.0
 			_gait = want
-			_fade = _last
-			_fade_t = 0.0
-			_fade_len = 0.3
+			var off := maxf(absf(_angle), absf(angle_difference(heading, move_yaw)))
+			if off > BLEND_CONE:
+				if want == "Sprint":
+					_angle = 0.0
+				_weights = {_gait: [1.0, 0.0]}
+				_fade = _last
+				_fade_t = 0.0
+				_fade_len = 0.3
+		_weights = _blended(_weights, _gait, dt)
 		heading = _toward(heading, face_yaw, TURN_RATE * dt)
 		var reversing := moving and strafing and _gait != "Sprint" \
 			and absf(angle_difference(_angle, angle_difference(heading, move_yaw))) > REVERSE_ANGLE
-		if moving and _gait != "Sprint" and not reversing:
-			_angle = wrapf(_toward(_angle, angle_difference(heading, move_yaw), ANGLE_RATE * dt), -PI, PI)
+		if not reversing and (moving or _gait == "Sprint"):
+			var aim := 0.0 if _gait == "Sprint" else angle_difference(heading, move_yaw)
+			_angle = wrapf(_toward(_angle, aim, ANGLE_RATE * dt), -PI, PI)
 		var old_phase := _phase
 		_phase = fposmod(_phase + dt / _period(), 1.0)
 		var v := Vector2.ZERO
@@ -304,9 +381,11 @@ func step(dt: float) -> void:
 		var items := _cycle_blend()
 		var first: String = items[0][0]
 		pose = _sample(first, _phase * _meta[first]["seconds"])
+		var mixed: float = items[0][1]
 		for i in range(1, items.size()):
 			var other: String = items[i][0]
-			pose = _mix(pose, _sample(other, _phase * _meta[other]["seconds"]), items[i][1])
+			mixed += items[i][1]  # each clip's share of everything mixed so far, so the weights come out right
+			pose = _mix(pose, _sample(other, _phase * _meta[other]["seconds"]), items[i][1] / mixed)
 	else:
 		pose = _sample(_clip, _t)
 	if not _fade.is_empty():
@@ -418,7 +497,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		var up: float = maxf(maxf(0.008 - ball_y, 0.0) + lift[s], _up[s])
 		_ball_at[s] = at
 		goals[s] = ankle + turn.inverse() * (_off[s] as Vector3) + Vector3(0, up, 0)
-		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * (0.997 if _fast() else REACH_PLANNED)
+		var reach := (hip.distance_to(knee) + knee.distance_to(ankle)) * lerpf(REACH_PLANNED, 0.997, _fastness())
 		var line: Vector3 = goals[s] - hip
 		var flat := Vector2(line.x, line.z).length()
 		if line.length() > reach and flat < reach:
@@ -476,11 +555,6 @@ static func _eased(need: float, slack: float, dt: float) -> float:
 	return maxf(minf(need, PUSH_RATE * dt), need - slack)
 
 
-## Running strides straighten the leg on purpose; the soft knee limit is only for slow gaits.
-func _fast() -> bool:
-	return state != "idle" and (_gait == "Run" or _gait == "Sprint")
-
-
 func _point_of(n: String) -> Vector3:
 	return skeleton.get_bone_global_pose(_bone[n]).origin
 
@@ -532,7 +606,7 @@ func _leg_ik(s: String, goal: Vector3, foot_basis: Basis) -> void:
 	var la := h.distance_to(k)
 	var lb := k.distance_to(a)
 	var line := goal - h
-	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * (0.9995 if _fast() else REACH_MAX))
+	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * lerpf(REACH_MAX, 0.9995, _fastness()))
 	var n := line.normalized()
 	var along := (la * la - lb * lb + d * d) / (2.0 * d)
 	var side := ((k - h) - n * (k - h).dot(n)).normalized()
