@@ -8,10 +8,10 @@ extends Node3D
 const Loco := preload("res://scripts/locomotion.gd")
 
 const PELVIS_HEIGHT := 0.60   # m above the floor (standing 0.965)
-const PELVIS_BACK := 0.07     # hips behind the feet to balance the forward torso
+const PELVIS_BACK := 0.035     # hips behind the feet to balance the forward torso
 const HALF_WIDTH := 0.165
-const STAGGER := 0.13         # left foot forward, right foot back (ready to shoulder a rifle)
-const MIN_SPACING := 0.21     # lateral gap between feet: legs never cross
+const STAGGER := 0.19         # left foot forward, right foot back (ready to shoulder a rifle)
+const MIN_SPACING := 0.22     # lateral gap between feet: legs never cross
 const STEP_TIME := 0.32
 const QUICK_STEP := 0.24      # sideways travel and turning
 const STEP_LIFT := 0.075
@@ -21,15 +21,28 @@ const ANKLE_Y := 0.073
 const ENGAGE_SPEED := 1.6  # m/s: feet are taken over only below this
 const MAX_TRAIL := 0.58    # m: a planted foot this far from the body must move now
 const MAX_EXTRA_DROP := 0.10
-const RUN_BRAKE := 0.25       # s of walking before crouching out of a run or sprint
+const RUN_BRAKE := 0.3        # s of walking between run/sprint and crouch, both ways
+const GUARD_TIME := 0.7       # s after a stance or speed change during which the feet are guarded
+const MAX_FOOT_ACCEL := 150.0  # m/s^2 while guarded (about 4 cm per frame squared at 60 fps)
+const ENVELOPE := {"head": 0.13, "hand_l": 0.11, "hand_r": 0.11, "lowerarm_l": 0.07, "lowerarm_r": 0.07,
+	"calf_l": 0.08, "calf_r": 0.08, "ball_l": 0.09, "ball_r": 0.09, "pelvis": 0.14}
+const MIN_LEG := 0.39        # hip to ankle; shorter folds the knee past about 140 degrees
+const BODY_RADIUS := 0.27
+const CROUCH_HEIGHT := 1.34
+const STEP_HEIGHT := 0.32     # anything lower is walked over (stairs), anything higher blocks
 
 var move_dir := Vector3.ZERO
 var face_dir := Vector3.ZERO
 var gait := "walk"
 var crouch := false
-var extra_lean := 12.0        # degrees; an aiming layer may lower it
+var extra_lean := 8.0         # degrees; an aiming layer may lower it
 var headroom_check := true    # needs a physics world; stays crouched under obstacles
 var stand_height := 1.80
+var ready_arms := 1.0         # low-ready arms while crouched; a weapon layer sets 0 and owns them
+var collide := true           # capsule collision against the physics world
+var follow_ground := true     # ray-cast stairs, slopes and uneven floor
+var mask := 1                 # physics layers that are floor, walls and ceilings
+var body: CharacterBody3D
 
 var loco: Loco
 var skeleton: Skeleton3D
@@ -41,9 +54,22 @@ var _prev := Vector3.INF
 var _velocity := Vector3.ZERO
 var _brake := 0.0
 var _drop := 0.0
+var _stand_drop := 0.0
+var _lift := 0.0
 var _rest := 0.0
 var _sway := 0.0
+var _low := 0.0
 var _want := false
+var _guard_left := 0.0
+var _exit_walk := 0.0
+var _was_want := false
+var _guard := {}
+var _ground_off := {"l": 0.0, "r": 0.0}
+var _ahead := 0.25
+var _aside := 0.27
+var _trunk: CollisionShape3D
+var _front: CollisionShape3D
+var _at := Vector3.INF
 
 
 func _ready() -> void:
@@ -54,6 +80,18 @@ func _ready() -> void:
 		_bone[skeleton.get_bone_name(i)] = i
 	for s in ["l", "r"]:
 		feet[s] = {"mode": "base"}
+	body = CharacterBody3D.new()
+	body.top_level = true
+	body.collision_layer = 0
+	_trunk = CollisionShape3D.new()
+	_trunk.shape = CapsuleShape3D.new()
+	_trunk.shape.radius = BODY_RADIUS
+	_front = CollisionShape3D.new()  # covers hands, head and stride ahead of the hips
+	_front.shape = CapsuleShape3D.new()
+	_front.shape.radius = 0.16
+	body.add_child(_trunk)
+	body.add_child(_front)
+	add_child(body)
 
 
 ## True when the standing capsule fits at the current position.
@@ -62,10 +100,12 @@ func can_stand() -> bool:
 		return true
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.25
-	shape.height = stand_height - 0.1
+	shape.height = stand_height - STEP_HEIGHT
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = shape
-	q.transform = Transform3D(Basis(), skeleton.global_position + Vector3.UP * (0.1 + shape.height * 0.5))
+	q.transform = Transform3D(Basis(), skeleton.global_position + Vector3.UP * (STEP_HEIGHT + shape.height * 0.5))
+	q.collision_mask = mask
+	q.exclude = [body.get_rid()]
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
@@ -76,16 +116,29 @@ func is_crouched() -> bool:
 func step(dt: float) -> void:
 	_want = crouch or (_want and not can_stand())
 	var fast := gait == "run" or gait == "sprint"
-	# out of a run: slow to a walk first, while the hips already start to drop
+	var moving := move_dir.length() > 0.1
+	if _want != _was_want:
+		_guard_left = GUARD_TIME
+		_exit_walk = RUN_BRAKE if _was_want else 0.0
+		_was_want = _want
+	# never hand the base a direct run <-> crouch switch: walk in between
 	if _want and fast and not loco.crouch and loco.velocity.length() > 1.6:
 		_brake += dt
+		_guard_left = GUARD_TIME
 	else:
 		_brake = 0.0
-	loco.move_dir = move_dir
+	if _exit_walk > 0.0:
+		_exit_walk -= dt
+		_guard_left = GUARD_TIME
+	loco.move_dir = Vector3.ZERO if moving and _blocked() else move_dir
 	loco.face_dir = face_dir
-	loco.gait = "walk" if _want and fast else gait
+	loco.gait = "walk" if fast and (_want or _exit_walk > 0.0) else gait
 	loco.crouch = _want and (_brake == 0.0 or _brake >= RUN_BRAKE)
+	if _at == Vector3.INF:
+		_at = loco.global_position
 	loco.step(dt)
+	_guard_left = maxf(_guard_left - dt, 0.0)
+	_move_body(dt)
 
 	var here := skeleton.global_position
 	if _prev != Vector3.INF:
@@ -94,9 +147,186 @@ func step(dt: float) -> void:
 		_velocity = _velocity.lerp(v, 1.0 - exp(-12.0 * dt))
 	_prev = here
 	amount = move_toward(amount, 1.0 if _want else 0.0, dt / (ENTER_TIME if _want else EXIT_TIME))
-	if amount <= 0.0 and feet.l.mode == "base" and feet.r.mode == "base":
+	if amount > 0.0 or feet.l.mode != "base" or feet.r.mode != "base":
+		_solve(dt)
+	elif follow_ground:
+		_adapt_standing(dt)
+	_guard_feet(dt)
+	_measure_envelope(dt)
+
+
+func _space() -> PhysicsDirectSpaceState3D:
+	return get_world_3d().direct_space_state if is_inside_tree() else null
+
+
+## Floor height and normal under a world point; the node's own height when nothing is there.
+func _ground(at: Vector3) -> Array:
+	var base: float = loco.global_position.y
+	if follow_ground and is_inside_tree():
+		var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, base + STEP_HEIGHT + 0.2, at.z), Vector3(at.x, base - 0.6, at.z), mask, [body.get_rid()])
+		var hit := _space().intersect_ray(q)
+		if hit and hit.normal.y > 0.6:
+			return [hit.position.y, hit.normal]
+	return [base, Vector3.UP]
+
+
+func _shape_body() -> void:
+	var h := lerpf(stand_height, CROUCH_HEIGHT, amount)
+	var turn := Basis(Vector3.UP, loco.heading)
+	_trunk.shape.radius = minf(_aside, 0.42)
+	_trunk.shape.height = h - STEP_HEIGHT
+	_trunk.position = Vector3(0, STEP_HEIGHT + (h - STEP_HEIGHT) * 0.5, 0)
+	var low := STEP_HEIGHT + 0.14  # stairs and slopes ahead must not catch it
+	_front.shape.height = h - low
+	_front.position = turn * Vector3(0, 0, maxf(_ahead - 0.16, 0.0)) + Vector3.UP * (low + (h - low) * 0.5)
+
+
+## Reach of the final pose, used by the capsules on the next step.
+func _measure_envelope(dt: float) -> void:
+	var turn := Basis(Vector3.UP, loco.heading)
+	var here := loco.global_position
+	var ahead := 0.25
+	var aside := BODY_RADIUS
+	for n in ENVELOPE:
+		var local: Vector3 = turn.inverse() * (_global(n).origin - here)
+		var flesh: float = ENVELOPE[n]
+		ahead = maxf(ahead, local.z + flesh)
+		aside = maxf(aside, absf(local.x) + flesh)
+	# grows at once, shrinks slowly, so arm swing does not make the character jitter at a wall
+	_ahead = maxf(ahead, _ahead - 0.25 * dt)
+	_aside = maxf(aside, _aside - 0.25 * dt)
+
+
+func _blocked() -> bool:
+	if not collide or not is_inside_tree():
+		return false
+	var hit := KinematicCollision3D.new()
+	var ahead := move_dir.normalized()
+	if not body.test_move(body.global_transform, ahead * 0.06, hit):
+		return false
+	return hit.get_normal().dot(ahead) < -0.85  # head-on: stand; glancing: slide
+
+
+## The base moves freely; the capsule follows it, slides along walls and drags the character back.
+func _move_body(dt: float) -> void:
+	_shape_body()
+	var wanted: Vector3 = loco.global_position
+	if collide and is_inside_tree():
+		body.global_position = Vector3(_at.x, wanted.y, _at.z)
+		var motion := Vector3(wanted.x - _at.x, 0, wanted.z - _at.z)
+		for i in 3:
+			var hit := body.move_and_collide(motion)
+			if not hit:
+				break
+			motion = hit.get_remainder().slide(hit.get_normal()) * Vector3(1, 0, 1)
+		wanted.x = body.global_position.x
+		wanted.z = body.global_position.z
+	loco.global_position = wanted
+	if follow_ground and is_inside_tree():
+		# highest floor under the body decides the height, eased so stairs do not pop
+		var floor_y: float = _ground(wanted)[0]
+		wanted.y = lerpf(wanted.y, floor_y, 1.0 - exp(-10.0 * dt))
+		loco.global_position = wanted
+	_at = wanted
+
+
+## Highest floor under the ankle and under the toe of a foot facing `yaw`: a toe never enters a riser.
+func _support(at: Vector3, yaw: float) -> Array:
+	var under := _ground(at)
+	var toe := _ground(at + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.17))
+	var flat: bool = under[1].y > 0.999 and toe[1].y > 0.999
+	return toe if flat and toe[0] > under[0] + 0.03 else under
+
+
+func _adapt_standing(dt: float) -> void:
+	var goals := {}
+	var drop := 0.0
+	var changed := false
+	for s in ["l", "r"]:
+		var foot := _global("foot_" + s)
+		var ball := _global("ball_" + s).origin
+		var under := _ground(foot.origin)
+		var off: float = under[0] - loco.global_position.y
+		var basis := foot.basis.orthonormalized()
+		var normal: Vector3 = under[1]
+		var tip := ball - foot.origin
+		if normal.y < 0.999 and foot.origin.y - loco.global_position.y < 0.2:
+			var tilt := Basis(Quaternion(Vector3.UP, normal))
+			basis = tilt * basis
+			tip = tilt * tip
+		var end := foot.origin + Vector3.UP * off + tip
+		var need := maxf(float(_ground(end)[0]) + 0.008 - end.y, 0.0)
+		off += need
+		# rise at once, settle gently
+		_ground_off[s] = off if off > _ground_off[s] else lerpf(_ground_off[s], off, 1.0 - exp(-14.0 * dt))
+		goals[s] = [foot.origin + Vector3.UP * _ground_off[s], basis]
+		drop = minf(drop, _ground_off[s])
+		changed = changed or absf(_ground_off[s]) > 0.001 or normal.y < 0.999
+	if not changed:
 		return
-	_solve(dt)
+	var poles := {}
+	for s in ["l", "r"]:
+		poles[s] = _pole(s)
+	_stand_drop = lerpf(_stand_drop, drop, 1.0 - exp(-18.0 * dt))
+	_set_pelvis(_global("pelvis").origin + Vector3.UP * _stand_drop)
+	for s in ["l", "r"]:
+		_leg_ik(s, goals[s][0], goals[s][1], poles[s])
+
+
+func _pole(s: String) -> Vector3:
+	var hip := _global("thigh_" + s).origin
+	var line := (_global("foot_" + s).origin - hip).normalized()
+	var knee := _global("calf_" + s).origin - hip
+	return (knee - line * knee.dot(line)).normalized()
+
+
+func _set_pelvis(world: Vector3) -> void:
+	var parent := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.get_bone_parent(_bone.pelvis))
+	skeleton.set_bone_pose_position(_bone.pelvis, parent.affine_inverse() * world)
+
+
+## Around stance and speed changes: cap the foot's acceleration so a base clip switch cannot
+## jerk it, and keep a travelling foot off the floor. Planted feet are never touched.
+func _guard_feet(dt: float) -> void:
+	for s in ["l", "r"]:
+		var foot := _global("foot_" + s)
+		var origin: Vector3 = loco.global_position
+		var want: Vector3 = foot.origin - origin
+		if not _guard.has(s):
+			_guard[s] = {"origin": origin, "out": want, "vel": Vector3.ZERO, "raw": want, "lift": 0.0, "on": false}
+			continue
+		var g: Dictionary = _guard[s]
+		var raw_v: Vector3 = want - g.raw
+		g.raw = want
+		if _guard_left > 0.0:
+			g.on = true
+		var out := want
+		if feet[s].mode == "plant":
+			g.on = false
+			g.lift = 0.0
+		elif g.on:
+			var limit := MAX_FOOT_ACCEL * dt * dt
+			var chase: Vector3 = raw_v + (want - g.out - g.vel) * 0.35
+			var vel: Vector3 = (g.vel as Vector3).move_toward(chase, limit)
+			out = want + ((g.out as Vector3) + vel - want).limit_length(0.3)
+			if _guard_left <= 0.0 and out.distance_to(want) < 0.006:
+				g.on = false
+		g.vel = out - g.out
+		g.out = out
+		var shown := out
+		if g.on:
+			var step_v: Vector3 = g.vel + (origin - g.origin)
+			var ball: Vector3 = _global("ball_" + s).origin + (out - want)
+			var floor_y: float = _ground(ball)[0]
+			var travelling := Vector2(step_v.x, step_v.z).length() / dt > 0.04
+			var clearance := 0.035 if travelling else 0.008
+			g.lift = move_toward(g.lift, maxf(floor_y + clearance - ball.y, 0.0), 1.2 * dt)
+			shown.y += maxf(g.lift, floor_y + 0.008 - ball.y)
+		else:
+			g.lift = 0.0
+		g.origin = origin
+		if shown.distance_to(want) > 0.002:
+			_leg_ik(s, origin + shown, foot.basis.orthonormalized(), _pole(s))
 
 
 func _yaw() -> float:
@@ -151,9 +381,20 @@ func _landing(s: String, remaining: float, duration: float) -> Array:
 	if feet[other].mode != "base":
 		limit = maxf(limit, axis.dot((feet[other].pos as Vector3) - future) * sign_ + MIN_SPACING)
 	ground += axis * sign_ * maxf(limit - x, 0.0)
-	ground.y = skeleton.global_position.y
-	var heel := -18.0 if s == "r" and _velocity.length() < 0.15 else 0.0
-	return _foot_pose(s, ground, _foot_yaw(s), heel)
+	var ahead := Basis(Vector3.UP, _foot_yaw(s)) * Vector3(0, 0, 0.17)
+	var here_floor := _ground(ground)
+	var toe_floor := _ground(ground + ahead)
+	if here_floor[1].y > 0.999 and toe_floor[1].y > 0.999 and toe_floor[0] < here_floor[0] - 0.05:
+		ground -= ahead * 0.75  # keep the whole sole on the upper tread
+	var floor_hit := _support(ground, _foot_yaw(s))
+	ground.y = floor_hit[0]
+	var heel := -30.0 if s == "r" and _velocity.length() < 0.15 else 0.0
+	var pose := _foot_pose(s, ground, _foot_yaw(s), heel)
+	var normal: Vector3 = floor_hit[1]
+	if normal.y < 0.999:
+		var tilt := Basis(Quaternion(Vector3.UP, normal))
+		pose = [ground + tilt * (pose[0] - ground), tilt * (pose[1] as Basis)]
+	return pose
 
 
 func _start_step(s: String, mode: String, duration: float) -> void:
@@ -163,6 +404,7 @@ func _start_step(s: String, mode: String, duration: float) -> void:
 	f.from_basis = f.basis
 	f.u = 0.0
 	f.time = duration
+	f.erase("goal")
 
 
 func _update_feet(dt: float, natural: Dictionary) -> void:
@@ -175,22 +417,30 @@ func _update_feet(dt: float, natural: Dictionary) -> void:
 			f.mode = "plant"
 			f.pos = natural[s][0]
 			f.basis = natural[s][1]
-			if f.pos.y - skeleton.global_position.y > ANKLE_Y + 0.03:
+			if f.pos.y - _ground(f.pos)[0] > ANKLE_Y + 0.03:
 				_start_step(s, "swing", QUICK_STEP)
 		elif _want and f.mode == "release" and _velocity.length() < ENGAGE_SPEED:
 			_start_step(s, "swing", QUICK_STEP)
 		if f.mode == "swing" or f.mode == "release":
 			f.u = minf(f.u + dt / f.time, 1.0)
-			var goal: Array = natural[s] if f.mode == "release" else _landing(s, (1.0 - f.u) * f.time, f.time)
+			var goal: Array
+			if f.mode == "release":
+				goal = natural[s]
+			else:
+				if f.u < 0.72 or not f.has("goal"):  # the landing spot is fixed before touchdown
+					f.goal = _landing(s, (1.0 - f.u) * f.time, f.time)
+				goal = f.goal
 			var w: float = smoothstep(0.12, 0.88, f.u)  # travel only while the sole is clear
 			var pos: Vector3 = (f.from as Vector3).lerp(goal[0], w)
-			pos.y += STEP_LIFT * sin(PI * f.u)
+			pos.y += (STEP_LIFT + 0.35 * absf(goal[0].y - f.from.y)) * sin(PI * f.u)
+			if f.mode == "swing":  # clear stair edges under the travelling foot
+				pos.y = maxf(pos.y, _support(pos, _foot_yaw(s))[0] + ANKLE_Y * w)
 			var other: String = "r" if s == "l" else "l"
 			if feet[other].mode != "base":  # pass around the standing leg
 				var away: Vector3 = (pos - feet[other].pos) * Vector3(1, 0, 1)
-				if away.length() < 0.19:
+				if away.length() < 0.20:
 					var side := Basis(Vector3.UP, _yaw()).x * (1.0 if s == "l" else -1.0)
-					pos += side * (0.19 - away.length()) * sin(PI * f.u)
+					pos += side * (0.20 - away.length()) * sin(PI * clampf((f.u - 0.12) / 0.76, 0.0, 1.0))
 			f.pos = pos
 			f.basis = Basis((f.from_basis as Basis).get_rotation_quaternion().slerp((goal[1] as Basis).get_rotation_quaternion(), w))
 			if f.u >= 1.0:
@@ -245,7 +495,12 @@ func _solve(dt: float) -> void:
 	_sway = lerpf(_sway, shift, 1.0 - exp(-10.0 * dt))
 
 	var pelvis := _global("pelvis").origin
-	var target := skeleton.global_position + turn * Vector3(_sway, PELVIS_HEIGHT, 0.013 - PELVIS_BACK)
+	var middle := 0.0
+	for s in ["l", "r"]:
+		if feet[s].mode != "base":
+			middle += 0.5 * (_ground(feet[s].pos)[0] - skeleton.global_position.y)
+	_low = lerpf(_low, clampf(middle, -0.2, 0.22), 1.0 - exp(-8.0 * dt))
+	var target := skeleton.global_position + turn * Vector3(_sway, PELVIS_HEIGHT + _low, 0.013 - PELVIS_BACK)
 	pelvis = pelvis.lerp(target, w)
 	var drop := 0.0
 	for s in ["l", "r"]:
@@ -259,8 +514,16 @@ func _solve(dt: float) -> void:
 			drop = maxf(drop, -line.y - sqrt(maxf(reach * reach - flat * flat, 0.01)))
 	_drop = move_toward(_drop, minf(drop, MAX_EXTRA_DROP), 0.6 * dt)
 	pelvis.y -= _drop
-	var parent := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.get_bone_parent(_bone.pelvis))
-	skeleton.set_bone_pose_position(_bone.pelvis, parent.affine_inverse() * pelvis)
+	var lift := 0.0
+	for s in ["l", "r"]:
+		var ankle: Vector3 = feet[s].pos if feet[s].mode != "base" else natural[s][0]
+		var line := pelvis + _global("thigh_" + s).origin - _global("pelvis").origin - ankle
+		var flat := Vector2(line.x, line.z).length()
+		if line.length() < MIN_LEG:
+			lift = maxf(lift, sqrt(maxf(MIN_LEG * MIN_LEG - flat * flat, 0.0)) - line.y)
+	_lift = move_toward(_lift, minf(lift, 0.22), 1.0 * dt)
+	pelvis.y += _lift
+	_set_pelvis(pelvis)
 
 	var right := turn.x
 	var lean := deg_to_rad(extra_lean) * w
@@ -273,10 +536,40 @@ func _solve(dt: float) -> void:
 		var basis: Basis = f.basis if f.mode != "base" else natural[s][1]
 		var forward := turn * Vector3(0.28 if s == "l" else -0.28, 0.0, 1.0).normalized()
 		_leg_ik(s, goal, basis, (pole[s] as Vector3).lerp(forward, w).normalized())
-		if f.mode != "base" and goal.y - skeleton.global_position.y < 0.16:
+		if f.mode != "base" and goal.y - _ground(goal)[0] < 0.16:
 			var toe := (basis * _rest_basis("foot_" + s).inverse()).z
 			var flat := Basis(Vector3.UP, atan2(toe.x, toe.z)) * _rest_basis("ball_" + s)
+			flat = Basis(Quaternion(Vector3.UP, _ground(goal)[1])) * flat
 			_set_world_basis("ball_" + s, Basis(_global("ball_" + s).basis.get_rotation_quaternion().slerp(flat.get_rotation_quaternion(), w)))
+	_low_ready(w * ready_arms)
+
+
+## Hands held together in front of the lower chest, muzzle-down grip without a weapon.
+func _low_ready(w: float) -> void:
+	if w <= 0.001:
+		return
+	var turn := Basis(Vector3.UP, _yaw())
+	var aims := {"r": [Vector3(-0.30, -0.93, 0.10), Vector3(0.50, -0.12, 0.86)],
+		"l": [Vector3(0.12, -0.72, 0.68), Vector3(-0.78, 0.02, 0.62)]}
+	for s in aims:
+		var u0 := _rest_at("lowerarm_" + s) - _rest_at("upperarm_" + s)
+		var f0 := _rest_at("hand_" + s) - _rest_at("lowerarm_" + s)
+		var u: Vector3 = (aims[s][0] as Vector3).normalized()
+		var f: Vector3 = (aims[s][1] as Vector3).normalized()
+		var n0 := u0.cross(f0).normalized()
+		var n := u.cross(f).normalized()
+		var upper := turn * _frame(u, n) * _frame(u0, n0).transposed()
+		var lower := turn * _frame(f, n) * _frame(f0, n0).transposed()
+		var goals := [["upperarm_", upper], ["lowerarm_", lower], ["hand_", lower]]
+		for item in goals:
+			var bone: String = item[0] + s
+			var now := _global(bone).basis.get_rotation_quaternion()
+			var want: Quaternion = ((item[1] as Basis) * _rest_basis(bone)).orthonormalized().get_rotation_quaternion()
+			_set_world_basis(bone, Basis(now.slerp(want, w)))
+
+
+func _rest_at(bone: String) -> Vector3:
+	return skeleton.get_bone_global_rest(_bone[bone]).origin
 
 
 func _length(a: String, b: String) -> float:

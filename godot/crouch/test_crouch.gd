@@ -124,6 +124,9 @@ func _ceiling_and_arms() -> void:
 	shape.shape.size = Vector3(4, 0.2, 4)
 	roof.add_child(shape)
 	roof.position = Vector3(0, 1.6, 0)
+	man.ready_arms = 0.0
+	man.collide = false
+	man.follow_ground = false
 	man.crouch = true
 	twin.crouch = true
 	var arms := 0.0
