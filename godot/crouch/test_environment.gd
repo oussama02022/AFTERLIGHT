@@ -1,7 +1,7 @@
 extends SceneTree
 ## Walls, low ceiling, stairs, slopes and uneven floor, in the physics world.
 ## godot --headless --path godot -s crouch/test_environment.gd
-const DT := 1.0 / 60.0
+var DT := 1.0 / 60.0
 const Crouch := preload("res://crouch/ethan_crouch.gd")
 const F := Vector3(0, 0, 1)
 const BONES := ["head", "hand_l", "hand_r", "lowerarm_l", "lowerarm_r", "calf_l", "calf_r", "ball_l", "ball_r", "pelvis"]
@@ -13,6 +13,8 @@ var world: Node3D
 var boxes: Array = []
 
 func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fps="): DT = 1.0 / float(a.get_slice("=", 1))
 	_run.call_deferred()
 
 func _box(center: Vector3, size: Vector3, pitch := 0.0) -> void:
@@ -76,7 +78,8 @@ func _walk(seconds: float, move: Vector3, gait: String, crouch: bool, stats: Dic
 		var pelvis := _p("pelvis")
 		if stats.has("last"):
 			var v: Vector3 = pelvis - stats.last
-			stats.pop = maxf(stats.get("pop", 0.0), (v - stats.get("v", v)).length())
+			# cm per frame scales with the frame time, so compare at the 60 fps scale
+			stats.pop = maxf(stats.get("pop", 0.0), (v - stats.get("v", v)).length() * pow(1.0 / 60.0 / DT, 2.0))
 			stats.v = v
 		stats.last = pelvis
 
@@ -171,6 +174,8 @@ func _run() -> void:
 	_report("low ceiling 1.5 m", blocked < 1.5 and held and under > 1.8 and man.amount == 0.0 and st.deep <= 0.0,
 		"standing stops z=%.2f, under z=%.2f stays crouched=%s, out z=%.2f amount=%.1f deepest %.3f %s" % [blocked, under, held, man.skeleton.global_position.z, man.amount, st.deep, st.deep_bone])
 
+	await _gait_cases()
+
 	for c in [false, true]:
 		var tag := "crouched" if c else "standing"
 		await _terrain_case("stairs up " + tag, c, _stairs(1.0), 6.0 if c else 3.5)
@@ -185,3 +190,42 @@ func _run() -> void:
 		await _terrain_case("uneven " + tag, c, bumps, 6.0 if c else 3.5)
 	print("failed: ", failed)
 	quit(1 if failed else 0)
+
+
+## Faster gaits, backing down and stopping halfway: same sole and pose limits as the walks.
+func _gait_cases() -> void:
+	for item in [["stairs up run", "run", 1.0], ["stairs down run", "run", -1.0], ["stairs up sprint", "sprint", 1.0]]:
+		var floor_at := _stairs(item[2])
+		await _spawn(floor_at.call(0.0))
+		var st := {}
+		var sink := 0.0
+		_walk(0.5, Vector3.ZERO, item[1], false)
+		for i in int(2.0 / DT):
+			if man.skeleton.global_position.z > 4.5:
+				break
+			_walk(DT * 1.01, F, item[1], false, st)
+			for s in ["l", "r"]:
+				sink = minf(sink, _p("ball_" + s).y - 0.008 - float(floor_at.call(_p("ball_" + s).z)))
+		var at := man.skeleton.global_position
+		_report(item[0], at.z > 3.0 and sink > -0.08, "reached z=%.1f y=%.2f | toe sink %.3f | pelvis pop %.3f" % [at.z, at.y, sink, st.pop])
+
+	for c in [false, true]:
+		# walk up a slope, stop, then back down facing uphill
+		var floor_at := _slope(15.0)
+		await _spawn(floor_at.call(0.0))
+		var st := {}
+		var sink := 0.0
+		_walk(1.0, Vector3.ZERO, "walk", c)
+		_walk(3.0, F, "walk", c, st)
+		_walk(1.5, Vector3.ZERO, "walk", c, st)
+		var top: float = man.skeleton.global_position.z
+		man.face_dir = F
+		for i in int(2.5 / DT):
+			_walk(DT * 1.01, -F, "walk", c, st)
+			for s in ["l", "r"]:
+				sink = minf(sink, _p("ball_" + s).y - 0.008 - float(floor_at.call(_p("ball_" + s).z)))
+		_walk(1.5, Vector3.ZERO, "walk", c, st)
+		var at := man.skeleton.global_position
+		_report("slope stop+backwards " + ("crouched" if c else "standing"),
+			at.z < top - 0.5 and sink > -0.06 and absf(at.y - float(floor_at.call(at.z))) < 0.05 and st.flex < 150.0,
+			"top z=%.1f back to z=%.1f | toe sink %.3f | flex %.0f | pelvis pop %.3f" % [top, at.z, sink, st.flex, st.pop])

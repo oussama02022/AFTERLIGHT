@@ -68,7 +68,7 @@ func _case(label: String, steps: Array) -> void:
 				prev[b] = p
 			# sudden change of velocity, relative to the body, in cm per frame
 			for n in pop:
-				var rel := _p(n) - man.global_position
+				var rel := _p(n) - (man.skeleton.global_position as Vector3)  # the limb relative to the body
 				if prev.has(n + "v"):
 					var vel: Vector3 = rel - prev[n]
 					pop[n] = maxf(pop[n], (vel - prev[n + "v"]).length() * 100.0)
