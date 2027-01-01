@@ -7,6 +7,9 @@ extends Node3D
 
 const Loco := preload("res://scripts/locomotion.gd")
 
+## Emitted at the end of step(): a weapon / aim layer poses spine and arms here.
+signal posed(dt: float)
+
 const PELVIS_HEIGHT := 0.60   # m above the floor (standing 0.965)
 const PELVIS_BACK := 0.035     # hips behind the feet to balance the forward torso
 const HALF_WIDTH := 0.165
@@ -21,10 +24,19 @@ const ANKLE_Y := 0.073
 const ENGAGE_SPEED := 1.6  # m/s: feet are taken over only below this
 const MAX_TRAIL := 0.58    # m: a planted foot this far from the body must move now
 const MAX_EXTRA_DROP := 0.10
-const RUN_BRAKE := 0.3        # s of walking between run/sprint and crouch, both ways
+const SPEEDS := {"Walk": 1.35, "Tac": 0.95, "Run": 3.1, "Sprint": 5.5, "Crouch": 0.8}  # clip speeds of the base
+const NAMES := {"walk": "Walk", "tactical": "Tac", "run": "Run", "sprint": "Sprint"}
+const SPEED_RATE := 9.0       # m/s^2: how fast the body changes speed between gaits
+const ENTER_SPEED := 1.4      # m/s: crouch only once braked below this
+const GROUND_TTL := 0.15      # s a floor probe is reused (static level geometry)
+const GROUND_CELL := 0.01     # m
+const TUCK_NEAR := 0.9        # m from a wall: arms and torso fully drawn in
+const TUCK_FAR := 1.3
+const TUCKED := {"r": [Vector3(-0.16, -0.98, -0.10), Vector3(0.62, 0.62, 0.40)],
+	"l": [Vector3(0.12, -0.98, 0.02), Vector3(-0.66, 0.58, 0.40)]}
 const GUARD_TIME := 0.7       # s after a stance or speed change during which the feet are guarded
 const MAX_FOOT_ACCEL := 150.0  # m/s^2 while guarded (about 4 cm per frame squared at 60 fps)
-const ENVELOPE := {"head": 0.13, "hand_l": 0.11, "hand_r": 0.11, "lowerarm_l": 0.07, "lowerarm_r": 0.07,
+const ENVELOPE := {"head": 0.12, "hand_l": 0.09, "hand_r": 0.09, "lowerarm_l": 0.07, "lowerarm_r": 0.07,
 	"calf_l": 0.08, "calf_r": 0.08, "ball_l": 0.09, "ball_r": 0.09, "pelvis": 0.14}
 const MIN_LEG := 0.39        # hip to ankle; shorter folds the knee past about 140 degrees
 const BODY_RADIUS := 0.27
@@ -43,6 +55,9 @@ var collide := true           # capsule collision against the physics world
 var follow_ground := true     # ray-cast stairs, slopes and uneven floor
 var mask := 1                 # physics layers that are floor, walls and ceilings
 var body: CharacterBody3D
+var extra_reach := 0.0        # m ahead of the body that must stay clear (set by a weapon layer: muzzle)
+var rays := 0                 # floor / wall probes cast so far (for profiling)
+var tuck := 0.0               # 0..1, arms and torso drawn in because a wall is close
 
 var loco: Loco
 var skeleton: Skeleton3D
@@ -52,7 +67,13 @@ var feet := {}                # side -> {mode: "base"|"plant"|"swing"|"release",
 var _bone := {}
 var _prev := Vector3.INF
 var _velocity := Vector3.ZERO
-var _brake := 0.0
+var _speed := 0.0
+var _cycling := false
+var _clock := 0.0
+var _probes := {}
+var _query: PhysicsRayQueryParameters3D
+var _wall_at := 10.0
+var _wall_age := 1.0
 var _drop := 0.0
 var _stand_drop := 0.0
 var _lift := 0.0
@@ -61,7 +82,6 @@ var _sway := 0.0
 var _low := 0.0
 var _want := false
 var _guard_left := 0.0
-var _exit_walk := 0.0
 var _was_want := false
 var _guard := {}
 var _ground_off := {"l": 0.0, "r": 0.0}
@@ -117,26 +137,42 @@ func step(dt: float) -> void:
 	_want = crouch or (_want and not can_stand())
 	var fast := gait == "run" or gait == "sprint"
 	var moving := move_dir.length() > 0.1
+	_clock += dt
 	if _want != _was_want:
 		_guard_left = GUARD_TIME
-		_exit_walk = RUN_BRAKE if _was_want else 0.0
 		_was_want = _want
-	# never hand the base a direct run <-> crouch switch: walk in between
-	if _want and fast and not loco.crouch and loco.velocity.length() > 1.6:
-		_brake += dt
-		_guard_left = GUARD_TIME
+	var held_move := Vector3.ZERO if moving and _blocked() else move_dir
+	var asked := "walk" if fast and _want else gait
+	if asked == "sprint" and (face_dir.length() > 0.1 or (moving and absf(angle_difference(loco.heading, atan2(move_dir.x, move_dir.z))) > deg_to_rad(50))):
+		asked = "run"
+	var low := _want
+	var rate := 1.0  # time scale of the base: its clip speed * rate = body speed, feet in step
+	if loco.state == "cycle":
+		if not _cycling:
+			_speed = SPEEDS[loco._gait]
+		var target: float = SPEEDS["Crouch" if _want else NAMES[asked]]
+		_speed = move_toward(_speed, target, SPEED_RATE * dt)
+		low = _want and _speed <= ENTER_SPEED
+		var handed := asked
+		if _want and not low:
+			handed = "run" if _speed > 2.1 else "walk"
+		elif not _want and absf(_speed - target) > 0.01:
+			handed = "sprint" if _speed > 4.2 and asked == "sprint" else ("run" if _speed > 2.1 else "walk")
+		asked = handed
+		var playing: String = loco._gait if held_move == Vector3.ZERO else ("Crouch" if low else NAMES[handed])
+		rate = clampf(_speed / SPEEDS[playing], 0.6, 1.8)
+		if absf(_speed - target) > 0.01:
+			_guard_left = GUARD_TIME
 	else:
-		_brake = 0.0
-	if _exit_walk > 0.0:
-		_exit_walk -= dt
-		_guard_left = GUARD_TIME
-	loco.move_dir = Vector3.ZERO if moving and _blocked() else move_dir
+		_speed = _velocity.length()
+	_cycling = loco.state == "cycle"
+	loco.move_dir = held_move
 	loco.face_dir = face_dir
-	loco.gait = "walk" if fast and (_want or _exit_walk > 0.0) else gait
-	loco.crouch = _want and (_brake == 0.0 or _brake >= RUN_BRAKE)
+	loco.gait = asked
+	loco.crouch = low
 	if _at == Vector3.INF:
 		_at = loco.global_position
-	loco.step(dt)
+	loco.step(dt * rate)
 	_guard_left = maxf(_guard_left - dt, 0.0)
 	_move_body(dt)
 
@@ -152,7 +188,38 @@ func step(dt: float) -> void:
 	elif follow_ground:
 		_adapt_standing(dt)
 	_guard_feet(dt)
+	_watch_wall(dt)
 	_measure_envelope(dt)
+	posed.emit(dt)
+
+
+## One forward probe at chest height, 20 times a second, to draw the arms in before reaching a wall.
+func _watch_wall(dt: float) -> void:
+	_wall_age += dt
+	if amount < 0.3 or ready_arms <= 0.0 or not collide or not is_inside_tree():
+		tuck = move_toward(tuck, 0.0, 3.0 * dt)
+		return
+	if _wall_age >= 0.05:
+		_wall_age = 0.0
+		var from := skeleton.global_position + Vector3.UP * 0.9
+		var ahead := Vector3(sin(_yaw()), 0, cos(_yaw()))
+		var hit := _cast(from, from + ahead * TUCK_FAR)
+		# only walls faced head-on: sliding along one must keep the full-size capsules
+		var facing: bool = not hit.is_empty() and absf(hit.normal.y) < 0.6 and hit.normal.dot(ahead) < -0.85
+		_wall_at = from.distance_to(hit.position) if facing else 10.0
+	var want := clampf((TUCK_FAR - _wall_at) / (TUCK_FAR - TUCK_NEAR), 0.0, 1.0)
+	tuck = move_toward(tuck, want, 3.0 * dt)
+
+
+func _cast(from: Vector3, to: Vector3) -> Dictionary:
+	if _query == null:
+		_query = PhysicsRayQueryParameters3D.new()
+		_query.exclude = [body.get_rid()]
+	_query.from = from
+	_query.to = to
+	_query.collision_mask = mask
+	rays += 1
+	return _space().intersect_ray(_query)
 
 
 func _space() -> PhysicsDirectSpaceState3D:
@@ -162,12 +229,18 @@ func _space() -> PhysicsDirectSpaceState3D:
 ## Floor height and normal under a world point; the node's own height when nothing is there.
 func _ground(at: Vector3) -> Array:
 	var base: float = loco.global_position.y
-	if follow_ground and is_inside_tree():
-		var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, base + STEP_HEIGHT + 0.2, at.z), Vector3(at.x, base - 0.6, at.z), mask, [body.get_rid()])
-		var hit := _space().intersect_ray(q)
-		if hit and hit.normal.y > 0.6:
-			return [hit.position.y, hit.normal]
-	return [base, Vector3.UP]
+	if not follow_ground or not is_inside_tree():
+		return [base, Vector3.UP]
+	var cell := Vector2i(roundi(at.x / GROUND_CELL), roundi(at.z / GROUND_CELL))
+	var seen: Array = _probes.get(cell, [])
+	if seen.is_empty() or _clock - seen[0] > GROUND_TTL or absf(seen[1] - base) > 0.03:
+		var hit := _cast(Vector3(at.x, base + STEP_HEIGHT + 0.2, at.z), Vector3(at.x, base - 0.6, at.z))
+		var found: bool = not hit.is_empty() and hit.normal.y > 0.6
+		seen = [_clock, base, found, hit.position.y if found else 0.0, hit.normal if found else Vector3.UP]
+		if _probes.size() > 400:
+			_probes.clear()
+		_probes[cell] = seen
+	return [seen[3], seen[4]] if seen[2] else [base, Vector3.UP]
 
 
 func _shape_body() -> void:
@@ -176,7 +249,8 @@ func _shape_body() -> void:
 	_trunk.shape.radius = minf(_aside, 0.42)
 	_trunk.shape.height = h - STEP_HEIGHT
 	_trunk.position = Vector3(0, STEP_HEIGHT + (h - STEP_HEIGHT) * 0.5, 0)
-	var low := STEP_HEIGHT + 0.14  # stairs and slopes ahead must not catch it
+	# stairs and slopes ahead must not catch it: a long fast stride reaches several treads up
+	var low := STEP_HEIGHT + 0.14 + clampf(0.15 * (_velocity.length() - 1.5), 0.0, 0.55)
 	_front.shape.height = h - low
 	_front.position = turn * Vector3(0, 0, maxf(_ahead - 0.16, 0.0)) + Vector3.UP * (low + (h - low) * 0.5)
 
@@ -185,7 +259,7 @@ func _shape_body() -> void:
 func _measure_envelope(dt: float) -> void:
 	var turn := Basis(Vector3.UP, loco.heading)
 	var here := loco.global_position
-	var ahead := 0.25
+	var ahead := maxf(0.25, extra_reach)
 	var aside := BODY_RADIUS
 	for n in ENVELOPE:
 		var local: Vector3 = turn.inverse() * (_global(n).origin - here)
@@ -193,7 +267,7 @@ func _measure_envelope(dt: float) -> void:
 		ahead = maxf(ahead, local.z + flesh)
 		aside = maxf(aside, absf(local.x) + flesh)
 	# grows at once, shrinks slowly, so arm swing does not make the character jitter at a wall
-	_ahead = maxf(ahead, _ahead - 0.25 * dt)
+	_ahead = maxf(ahead, _ahead - lerpf(0.25, 0.8, tuck) * dt)
 	_aside = maxf(aside, _aside - 0.25 * dt)
 
 
@@ -225,7 +299,9 @@ func _move_body(dt: float) -> void:
 	if follow_ground and is_inside_tree():
 		# highest floor under the body decides the height, eased so stairs do not pop
 		var floor_y: float = _ground(wanted)[0]
-		wanted.y = lerpf(wanted.y, floor_y, 1.0 - exp(-10.0 * dt))
+		# faster travel climbs faster, or the next riser reads as a wall
+		var follow := maxf(10.0, 6.0 * _velocity.length())
+		wanted.y = lerpf(wanted.y, floor_y, 1.0 - exp(-follow * dt))
 		loco.global_position = wanted
 	_at = wanted
 
@@ -526,7 +602,7 @@ func _solve(dt: float) -> void:
 	_set_pelvis(pelvis)
 
 	var right := turn.x
-	var lean := deg_to_rad(extra_lean) * w
+	var lean := deg_to_rad(lerpf(extra_lean, -7.0, tuck)) * w
 	_set_world_basis("spine_01", Basis(right, lean) * _global("spine_01").basis)
 	_set_world_basis("neck_01", Basis(right, -lean * 0.8) * _global("neck_01").basis)
 
@@ -554,8 +630,8 @@ func _low_ready(w: float) -> void:
 	for s in aims:
 		var u0 := _rest_at("lowerarm_" + s) - _rest_at("upperarm_" + s)
 		var f0 := _rest_at("hand_" + s) - _rest_at("lowerarm_" + s)
-		var u: Vector3 = (aims[s][0] as Vector3).normalized()
-		var f: Vector3 = (aims[s][1] as Vector3).normalized()
+		var u: Vector3 = (aims[s][0] as Vector3).normalized().slerp((TUCKED[s][0] as Vector3).normalized(), tuck)
+		var f: Vector3 = (aims[s][1] as Vector3).normalized().slerp((TUCKED[s][1] as Vector3).normalized(), tuck)
 		var n0 := u0.cross(f0).normalized()
 		var n := u.cross(f).normalized()
 		var upper := turn * _frame(u, n) * _frame(u0, n0).transposed()
