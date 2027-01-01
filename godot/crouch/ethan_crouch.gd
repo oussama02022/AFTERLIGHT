@@ -28,18 +28,20 @@ const SPEEDS := {"Walk": 1.35, "Tac": 0.95, "Run": 3.1, "Sprint": 5.5, "Crouch":
 const NAMES := {"walk": "Walk", "tactical": "Tac", "run": "Run", "sprint": "Sprint"}
 const SPEED_RATE := 9.0       # m/s^2: how fast the body changes speed between gaits
 const ENTER_SPEED := 1.4      # m/s: crouch only once braked below this
-const GROUND_TTL := 0.15      # s a floor probe is reused (static level geometry)
-const GROUND_CELL := 0.01     # m
+const GROUND_TTL := 0.6       # s a floor probe is reused (static level geometry)
+const GROUND_CELL := 0.02     # m
 const TUCK_NEAR := 0.9        # m from a wall: arms and torso fully drawn in
 const TUCK_FAR := 1.3
 const TUCKED := {"r": [Vector3(-0.16, -0.98, -0.10), Vector3(0.62, 0.62, 0.40)],
 	"l": [Vector3(0.12, -0.98, 0.02), Vector3(-0.66, 0.58, 0.40)]}
 const GUARD_TIME := 0.7       # s after a stance or speed change during which the feet are guarded
 const MAX_FOOT_ACCEL := 150.0  # m/s^2 while guarded (about 4 cm per frame squared at 60 fps)
-const ENVELOPE := {"head": 0.12, "hand_l": 0.09, "hand_r": 0.09, "lowerarm_l": 0.07, "lowerarm_r": 0.07,
+const ENVELOPE := {"head": 0.14, "hand_l": 0.096, "hand_r": 0.096, "lowerarm_l": 0.07, "lowerarm_r": 0.07,
 	"calf_l": 0.08, "calf_r": 0.08, "ball_l": 0.09, "ball_r": 0.09, "pelvis": 0.14}
 const MIN_LEG := 0.39        # hip to ankle; shorter folds the knee past about 140 degrees
 const BODY_RADIUS := 0.27
+const KNEE_CLEAR := 0.14  # knee joint to wall face
+const FACING_RADIUS := 0.33  # head-on at a wall nothing is beside him, so the arm swing need not widen the body
 const CROUCH_HEIGHT := 1.34
 const STEP_HEIGHT := 0.32     # anything lower is walked over (stairs), anything higher blocks
 
@@ -73,6 +75,7 @@ var _clock := 0.0
 var _probes := {}
 var _query: PhysicsRayQueryParameters3D
 var _wall_at := 10.0
+var _wall := Plane()     # the faced wall, valid while _wall_at < TUCK_FAR
 var _wall_age := 1.0
 var _drop := 0.0
 var _stand_drop := 0.0
@@ -172,6 +175,9 @@ func step(dt: float) -> void:
 	loco.crouch = low
 	if _at == Vector3.INF:
 		_at = loco.global_position
+	# leaving a sprint (to a stop too) is guarded like any other speed change
+	if loco._gait == "Sprint" and (asked != "sprint" or not moving):
+		_guard_left = GUARD_TIME
 	loco.step(dt * rate)
 	_guard_left = maxf(_guard_left - dt, 0.0)
 	_move_body(dt)
@@ -189,14 +195,16 @@ func step(dt: float) -> void:
 		_adapt_standing(dt)
 	_guard_feet(dt)
 	_watch_wall(dt)
+	_keep_toes_out()
 	_measure_envelope(dt)
 	posed.emit(dt)
 
 
-## One forward probe at chest height, 20 times a second, to draw the arms in before reaching a wall.
+## One forward probe at chest height, 20 times a second: narrows the capsule and draws the arms in.
 func _watch_wall(dt: float) -> void:
 	_wall_age += dt
-	if amount < 0.3 or ready_arms <= 0.0 or not collide or not is_inside_tree():
+	if not collide or not is_inside_tree():
+		_wall_at = 10.0
 		tuck = move_toward(tuck, 0.0, 3.0 * dt)
 		return
 	if _wall_age >= 0.05:
@@ -207,8 +215,26 @@ func _watch_wall(dt: float) -> void:
 		# only walls faced head-on: sliding along one must keep the full-size capsules
 		var facing: bool = not hit.is_empty() and absf(hit.normal.y) < 0.6 and hit.normal.dot(ahead) < -0.85
 		_wall_at = from.distance_to(hit.position) if facing else 10.0
+		if facing:
+			_wall = Plane(hit.normal, hit.position)
 	var want := clampf((TUCK_FAR - _wall_at) / (TUCK_FAR - TUCK_NEAR), 0.0, 1.0)
+	if amount < 0.3 or ready_arms <= 0.0:
+		want = 0.0
 	tuck = move_toward(tuck, want, 3.0 * dt)
+
+
+## A running stride reaches past the capsule: hold a foot at the faced wall instead of through it.
+func _keep_toes_out() -> void:
+	if _wall_at >= TUCK_FAR:
+		return
+	for s in ["l", "r"]:
+		var depth := minf(_wall.distance_to(_global("ball_" + s).origin), _wall.distance_to(_global("foot_" + s).origin))
+		var knee := _wall.distance_to(_global("calf_" + s).origin)
+		# moving the foot moves the knee about half as far, hence the factor
+		var push := maxf(0.14 - depth, (KNEE_CLEAR - knee) * 2.0)
+		if push > 0.0:
+			var foot := _global("foot_" + s)
+			_leg_ik(s, foot.origin + _wall.normal * push, foot.basis.orthonormalized(), _pole(s))
 
 
 func _cast(from: Vector3, to: Vector3) -> Dictionary:
@@ -246,11 +272,13 @@ func _ground(at: Vector3) -> Array:
 func _shape_body() -> void:
 	var h := lerpf(stand_height, CROUCH_HEIGHT, amount)
 	var turn := Basis(Vector3.UP, loco.heading)
-	_trunk.shape.radius = minf(_aside, 0.42)
+	_trunk.shape.radius = minf(_aside, FACING_RADIUS if _wall_at < TUCK_FAR else 0.42)
 	_trunk.shape.height = h - STEP_HEIGHT
 	_trunk.position = Vector3(0, STEP_HEIGHT + (h - STEP_HEIGHT) * 0.5, 0)
 	# stairs and slopes ahead must not catch it: a long fast stride reaches several treads up
 	var low := STEP_HEIGHT + 0.14 + clampf(0.15 * (_velocity.length() - 1.5), 0.0, 0.55)
+	if _wall_at < TUCK_FAR:
+		low = 0.36  # a wall, not stairs: the knees count too
 	_front.shape.height = h - low
 	_front.position = turn * Vector3(0, 0, maxf(_ahead - 0.16, 0.0)) + Vector3.UP * (low + (h - low) * 0.5)
 
@@ -381,7 +409,7 @@ func _guard_feet(dt: float) -> void:
 			g.on = false
 			g.lift = 0.0
 		elif g.on:
-			var limit := MAX_FOOT_ACCEL * dt * dt
+			var limit := (125.0 if loco.state == "stop" and loco._gait == "Sprint" else MAX_FOOT_ACCEL) * dt * dt
 			var chase: Vector3 = raw_v + (want - g.out - g.vel) * 0.35
 			var vel: Vector3 = (g.vel as Vector3).move_toward(chase, limit)
 			out = want + ((g.out as Vector3) + vel - want).limit_length(0.3)
