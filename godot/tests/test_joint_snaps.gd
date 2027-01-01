@@ -3,7 +3,9 @@ extends "res://tests/test_locomotion.gd"
 ##   godot --headless --path godot -s tests/test_joint_snaps.gd [-- --verbose]
 ## Joint positions are taken in the character's own space, so walking itself is not counted.
 ## Passes while the worst frame of each gait stays under its ceiling; the comfort count is information.
-## A "snap" is a sudden change of joint velocity: |p(t) - 2 p(t-1) + p(t-2)| in centimetres at 60 fps.
+## A "snap" is a sudden change of joint velocity: |p(t) - 2 p(t-1) + p(t-2)| in centimetres per frame.
+## The value depends on the frame rate (the same smooth motion reads up to 4x larger at 30 fps, while a real
+## jump in position reads the same), so 30 fps has its own ceilings; the comfort counts are 60 fps figures.
 
 const LIMIT_KNEE := {"walk": 4.0, "tactical": 4.0, "crouch": 4.0, "run": 6.0, "sprint": 8.0, "other": 6.0}
 const LIMIT_FOOT := {"walk": 7.0, "tactical": 7.0, "crouch": 7.0, "run": 11.0, "sprint": 14.0, "other": 11.0}
@@ -11,6 +13,8 @@ const LIMIT_FOOT := {"walk": 7.0, "tactical": 7.0, "crouch": 7.0, "run": 11.0, "
 # Regression ceilings for the single worst frame of each gait, just above what is measured today.
 const CEIL_KNEE := {"walk": 10.0, "tactical": 8.0, "crouch": 6.0, "run": 10.0, "sprint": 15.0, "other": 11.0}
 const CEIL_FOOT := {"walk": 9.5, "tactical": 8.0, "crouch": 7.0, "run": 8.5, "sprint": 10.0, "other": 9.0}
+const CEIL_KNEE_30 := {"walk": 12.0, "tactical": 11.5, "run": 13.5, "crouch": 10.5, "sprint": 18.5, "other": 14.0}
+const CEIL_FOOT_30 := {"walk": 13.5, "tactical": 12.5, "run": 15.5, "crouch": 13.0, "sprint": 19.5, "other": 13.5}
 
 var snaps: Array = []
 
@@ -75,9 +79,12 @@ func _run() -> void:
 		print("%-9s knee worst %5.1f cm (over limit %4d)  foot worst %5.1f cm (over %4d)" % [k, b.knee, b.over_knee, b.foot, b.over_foot])
 		if verbose:
 			print("    knee: ", b.knee_at, "\n    foot: ", b.foot_at)
+	var slow := dt > 1.0 / 45.0
+	var ceil_knee: Dictionary = CEIL_KNEE_30 if slow else CEIL_KNEE
+	var ceil_foot: Dictionary = CEIL_FOOT_30 if slow else CEIL_FOOT
 	var regressed: Array = []
 	for k in by:
-		if by[k].knee > CEIL_KNEE[k] or by[k].foot > CEIL_FOOT[k]:
+		if by[k].knee > ceil_knee[k] or by[k].foot > ceil_foot[k]:
 			regressed.append(k)
 	print("frames over comfort limit: %d" % bad)
 	print("joint snaps: ", "PASS" if regressed.is_empty() else "FAIL " + str(regressed))

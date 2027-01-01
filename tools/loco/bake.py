@@ -229,7 +229,9 @@ def foot_at(plants, t, style, lat, sign, centre):
             if lat is not None:                              # sidestep: the swing foot arcs clear of the other
                 pos += lat * sign * np.sin(np.pi * u) ** 2
             heel = style["heel"]
-            pitch = heel * (1 - u / .45) + heel * .5 * np.sin(np.pi * u / .9) if u < .45 else -8 * np.sin(np.pi * (u - .45) / .55)
+            # heel-up at lift-off, unrolls to a slight toe-up, flat again at touch-down: no step and no corner,
+            # either of which reads as the ankle jumping
+            pitch = heel + (-8 - heel) * jerk(u / .7) if u < .7 else -8 * (1 - jerk((u - .7) / .3))
             return pos, yaw, pitch, 0, u
     p = plants[-1]
     return p["pos"].copy(), p["yaw"], 0.0, 1, None

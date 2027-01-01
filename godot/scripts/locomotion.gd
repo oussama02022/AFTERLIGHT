@@ -31,6 +31,9 @@ const REACH_PLANNED := 0.975  # of leg length: the pelvis is lowered beyond this
 const REACH_MAX := 0.985      # of leg length: hard limit of the solver
 const DROP_ATTACK := 0.45    # m/s, pelvis lowering so a planted leg can still reach
 const SPRINT_DROP_ATTACK := 0.35
+const STEP_CARRY := 0.5        # at speed, how much a corrective step travels with the body (measured, 0..1)
+const LOCK_HEIGHT := 0.05      # a ball this far above its rest height is in the air, whatever the blended contacts say
+const START_HANDOVER := 0.2    # the last part of a start is cross-faded into the cycle it leads to
 const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
 const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
 const PUSH_SLACK := 0.02     # m, spacing shortfall that may be eased in; beyond it, push at once
@@ -68,10 +71,13 @@ var _fade := {}
 var _last := {}
 var _fade_t := 0.0
 var _fade_len := 0.2
+var _carry := []          # cycle clips still playing under a stop that is fading in
+var _carry_phase := 0.0
 var _lock := {"l": null, "r": null}
 var _off := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _step := {"l": -1.0, "r": -1.0}   # progress of a corrective step, -1 = none
 var _step_from := {"l": Vector3.ZERO, "r": Vector3.ZERO}
+var _step_off := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _flatten := 0.0
 var _off_v := {"l": Vector3.ZERO, "r": Vector3.ZERO}
 var _drop := 0.0
@@ -238,7 +244,19 @@ func _nearest() -> String:
 	return "F" if _gait == "Sprint" else DIRS[posmod(roundi(_angle / (PI / 4.0)), 8)]
 
 
+func _blend_pose(items: Array, phase: float) -> Dictionary:
+	var first: String = items[0][0]
+	var pose := _sample(first, phase * _meta[first]["seconds"])
+	var mixed: float = items[0][1]
+	for i in range(1, items.size()):
+		var other: String = items[i][0]
+		mixed += items[i][1]  # each clip's share of everything mixed so far, so the weights come out right
+		pose = _mix(pose, _sample(other, phase * _meta[other]["seconds"]), items[i][1] / mixed)
+	return pose
+
+
 func _go(next: String, clip := "", fade := 0.2) -> void:
+	_carry = []
 	_fade = _last
 	_fade_t = 0.0
 	_fade_len = fade
@@ -327,7 +345,8 @@ func step(dt: float) -> void:
 			_phase = fposmod(end + (_t - seconds) / _period(), 1.0)
 			var direction: String = _clip.get_slice("_", 2)
 			_angle = 0.0 if _gait == "Sprint" else wrapf(DIRS.find(direction) * PI / 4.0, -PI, PI)
-			_go("cycle", "", 0.1)
+			_go("cycle", "", 0.0)  # the end of the start already is the cycle, see START_HANDOVER
+			_fade = {}
 	elif state == "cycle":
 		if crouch != _crouched or (moving and want != _gait):
 			_crouched = crouch
@@ -359,7 +378,10 @@ func step(dt: float) -> void:
 		if _stop_pending and crossed:
 			_lead = "L" if _phase < old_phase else "R"
 			var over := fposmod(_phase, 0.5) * _period()
+			var under := _cycle_blend() if _fade.is_empty() else []
 			_go("stop", "Stop_%s_%s_%s" % [_gait, _nearest(), _lead], 0.12)
+			_carry = under
+			_carry_phase = _phase
 			_t = over
 	elif state == "stop":
 		var old := _root_at(_clip, _t)
@@ -378,21 +400,27 @@ func step(dt: float) -> void:
 
 	var pose: Dictionary
 	if state == "cycle":
-		var items := _cycle_blend()
-		var first: String = items[0][0]
-		pose = _sample(first, _phase * _meta[first]["seconds"])
-		var mixed: float = items[0][1]
-		for i in range(1, items.size()):
-			var other: String = items[i][0]
-			mixed += items[i][1]  # each clip's share of everything mixed so far, so the weights come out right
-			pose = _mix(pose, _sample(other, _phase * _meta[other]["seconds"]), items[i][1] / mixed)
+		pose = _blend_pose(_cycle_blend(), _phase)
 	else:
 		pose = _sample(_clip, _t)
+		if state == "start":
+			# hand over to the cycle while both are moving: a fade from a frozen pose stalls the swinging foot
+			var seconds: float = _meta[_clip]["seconds"]
+			var left := seconds - _t
+			if left < START_HANDOVER:
+				var ahead := "%s_%s" % [_gait, _clip.get_slice("_", 2)]
+				var at := fposmod(_meta[_clip]["end_phase"] - left / _period(), 1.0)
+				var u := clampf(1.0 - left / START_HANDOVER, 0.0, 1.0)
+				pose = _mix(pose, _sample(ahead, at * _meta[ahead]["seconds"]), u * u * (3.0 - 2.0 * u))
 	if not _fade.is_empty():
 		_fade_t += dt
 		var u := minf(_fade_t / _fade_len, 1.0)
 		if u < 1.0:
-			var from := {"q": _fade["q"], "p": _fade["p"], "c": pose["c"]}
+			var source := _fade
+			if not _carry.is_empty():
+				source = _blend_pose(_carry, _carry_phase)
+				_carry_phase = fposmod(_carry_phase + dt / _gaits[_gait]["cycle_s"], 1.0)
+			var from := {"q": source["q"], "p": source["p"], "c": pose["c"]}
 			pose = _mix(from, pose, u * u * (3.0 - 2.0 * u))
 		else:
 			_fade = {}
@@ -429,13 +457,20 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		natural[s] = position + turn * skeleton.get_bone_global_pose(_bone["ball_" + s]).origin
 		heel[s] = turn * (skeleton.get_bone_global_pose(_bone["foot_" + s]).origin - skeleton.get_bone_global_pose(_bone["ball_" + s]).origin)
 	for s in ["l", "r"]:
+		var bone: int = _bone["ball_" + s]
+		if _lock[s] == null and skeleton.get_bone_global_pose(bone).origin.y > skeleton.get_bone_global_rest(bone).origin.y + LOCK_HEIGHT:
+			planted[s] = false
+	for s in ["l", "r"]:
 		if _lock[s] != null or _step[s] >= 0.0:
 			_off_v[s] = Vector3.ZERO
 		if _step[s] >= 0.0:
 			_step[s] = minf(_step[s] + dt / STEP_TIME, 1.0)
 			var u: float = _step[s]
 			var at: Vector3 = (_step_from[s] as Vector3).lerp(natural[s], u * u * (3.0 - 2.0 * u))
-			_off[s] = (at - natural[s]) * Vector3(1, 0, 1)
+			# walking steps leave from the planted spot; at speed the body has already run past that
+			# spot, so the step instead carries its offset along and closes it
+			var carried: Vector3 = (_step_off[s] as Vector3) * (1.0 - u * u * (3.0 - 2.0 * u))
+			_off[s] = ((at - natural[s]) * Vector3(1, 0, 1)).lerp(carried, _fastness() * STEP_CARRY)
 			lift[s] = pow(sin(PI * u), 2.0) * STEP_LIFT
 			_lock[s] = null
 			planted[s] = false
@@ -447,7 +482,9 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		else:
 			_lock[s] = null
 			var off: Vector3 = _off[s]
-			var w := 2.0 / RELEASE_TIME
+			var off_now: Vector3 = _off[s]
+			# a long way to come back takes longer, or the knee whips as the foot is let go
+			var w := 2.0 / (RELEASE_TIME + maxf(off_now.length() - 0.15, 0.0) * 0.25)
 			var x := w * dt
 			var decay := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
 			var v: Vector3 = _off_v[s]
@@ -477,6 +514,7 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 		if planted[worst] and ((_off[worst] as Vector3).length() > (TAC_MAX_STRETCH if _gait == "Tac" else MAX_STRETCH) or gap < MIN_PLANTED):
 			_step[worst] = 0.0
 			_step_from[worst] = natural[worst] + _off[worst]
+			_step_off[worst] = _off[worst]
 			_lock[worst] = null
 
 	var goals := {}
@@ -609,7 +647,11 @@ func _leg_ik(s: String, goal: Vector3, foot_basis: Basis) -> void:
 	var d := clampf(line.length(), absf(la - lb) + 0.02, (la + lb) * lerpf(REACH_MAX, 0.9995, _fastness()))
 	var n := line.normalized()
 	var along := (la * la - lb * lb + d * d) / (2.0 * d)
-	var side := ((k - h) - n * (k - h).dot(n)).normalized()
+	# keep the bend the pose has against its own hip-ankle line, then turn it with the line: measured against
+	# the new line directly, a nearly straight leg lets a small goal change flip the knee out sideways
+	var was := (a - h).normalized()
+	var side := Quaternion(was, n) * ((k - h) - was * (k - h).dot(was))
+	side = (side - n * side.dot(n)).normalized()
 	var k2 := h + n * along + side * sqrt(maxf(la * la - along * along, 0.0))
 	var a2 := h + n * d
 	var r1 := Basis(Quaternion((k - h).normalized(), (k2 - h).normalized()))
