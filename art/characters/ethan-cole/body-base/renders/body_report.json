@@ -1,0 +1,42 @@
+{
+  "height_m": 1.776,
+  "head_vs_approved": {
+    "vertices": 17135,
+    "max_mm": 0.0,
+    "mean_mm": 0.0
+  },
+  "landmarks_world": {
+    "eye_y": -0.13824722170829773,
+    "eye_z": 1.668702328344807,
+    "chin_z": 1.5490234734024853
+  },
+  "cage": {
+    "vertices": 13380,
+    "faces": 13378,
+    "quad_share": 1.0,
+    "triangles": 26756,
+    "connected_pieces": 1,
+    "open_edges": 0,
+    "edges_shared_by_3_faces": 0,
+    "degenerate_faces": 0,
+    "self_intersecting_face_pairs": 0
+  },
+  "head_parts_triangles": {
+    "Ethan_Beard_Base": 17236,
+    "Ethan_Beard_Cards": 4512,
+    "Ethan_Beard_Outer": 17236,
+    "Ethan_Brows": 1024,
+    "Ethan_Eyes": 2040,
+    "Ethan_Hair_Base": 21504,
+    "Ethan_Hair_Cards": 52096,
+    "Ethan_Hair_Locks": 43680,
+    "Ethan_Lashes": 368,
+    "Ethan_Moustache": 800,
+    "Ethan_Moustache_Cards": 1664
+  },
+  "rig_test": {
+    "rig": "MPFB game_engine (test only, not saved)",
+    "bones": 53,
+    "unweighted_vertices": 0
+  }
+}
