@@ -7,12 +7,20 @@ const Crouch := preload("res://crouch/ethan_crouch.gd")
 ## [gait, moving, crouch]
 const IDLE := ["walk", false, false]
 const SPRINT := ["sprint", true, false]
-## name: [from, to, seconds of lead, seconds of phases to sweep, seconds watched]
+const WALK := ["walk", true, false]
+const RUN := ["run", true, false]
+## A fourth entry in an order is the movement direction in degrees (default: straight ahead).
+## name: [from, to, seconds of lead, seconds of phases to sweep, seconds watched, own limits or nothing]
 const CASES := {
 	"idle > sprint": [IDLE, SPRINT, 1.0, 0.2, 1.6],
 	"crouched walk > sprint": [["walk", false, true], SPRINT, 1.2, 0.2, 1.6],
 	"sprint > stop": [SPRINT, IDLE, 2.0, 0.6, 1.6],
 	"sprint > crouched stop": [SPRINT, ["sprint", false, true], 2.0, 0.6, 1.8],
+	# own limits: [foot 30, knee 30, foot 60, knee 60]
+	"walk > run": [WALK, RUN, 2.0, 1.1, 1.6, [14.5, 16.0, 5.8, 9.5]],
+	"walk > sprint": [WALK, SPRINT, 2.0, 1.1, 1.6, [14.5, 17.0, 5.8, 9.5]],
+	"sprint, turn 90": [SPRINT, ["sprint", true, false, 90], 2.0, 0.6, 1.8, [12.5, 16.5, 6.5, 8.5]],
+	"sprint, turn 180": [SPRINT, ["sprint", true, false, 180], 2.0, 0.6, 1.8, [12.5, 16.5, 6.5, 8.5]],
 }
 const LIMIT_FOOT := {30: 13.0, 60: 6.5}
 const LIMIT_KNEE := {30: 19.0, 60: 11.0}
@@ -33,7 +41,8 @@ func _one(c: Array, lead: int) -> Vector2:
 	for i in lead + int(c[4] * fps):
 		var order: Array = c[0] if i < lead else c[1]
 		man.gait = order[0]
-		man.move_dir = Vector3.BACK if order[1] else Vector3.ZERO
+		var aim := Vector3.BACK.rotated(Vector3.UP, deg_to_rad(order[3] if order.size() > 3 else 0))
+		man.move_dir = aim if order[1] else Vector3.ZERO
 		man.crouch = order[2]
 		man.step(1.0 / fps)
 		var s: Skeleton3D = man.skeleton
@@ -60,10 +69,13 @@ func _run() -> void:
 		var worst := Vector2.ZERO
 		for ph in int(c[3] * fps):
 			worst = worst.max(_one(c, int(round(c[2] * fps)) + ph))
-		var ok: bool = worst.x <= LIMIT_FOOT[fps] and worst.y <= LIMIT_KNEE[fps]
+		var limit := Vector2(LIMIT_FOOT[fps], LIMIT_KNEE[fps])
+		if c.size() > 5:
+			limit = Vector2(c[5][0], c[5][1]) if fps == 30 else Vector2(c[5][2], c[5][3])
+		var ok: bool = worst.x <= limit.x and worst.y <= limit.y
 		if not ok:
 			failed.append(name)
 		print("%-24s %d fps  foot %5.1f (limit %4.1f)  knee %5.1f (limit %4.1f)  %s"
-			% [name, fps, worst.x, LIMIT_FOOT[fps], worst.y, LIMIT_KNEE[fps], "ok" if ok else "FAIL"])
+			% [name, fps, worst.x, limit.x, worst.y, limit.y, "ok" if ok else "FAIL"])
 	print("failed: ", failed)
 	quit(0 if failed.is_empty() else 1)

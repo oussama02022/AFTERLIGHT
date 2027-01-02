@@ -158,7 +158,8 @@ func step(dt: float) -> void:
 		_was_want = _want
 	var held_move := Vector3.ZERO if moving and _blocked() else move_dir
 	var asked := "walk" if fast and _want else gait
-	if asked == "sprint" and (face_dir.length() > 0.1 or (moving and absf(angle_difference(loco.heading, atan2(move_dir.x, move_dir.z))) > deg_to_rad(50))):
+	var sprinting: bool = loco.state == "cycle" and loco._gait == "Sprint"  # keeps sprinting through a turn
+	if asked == "sprint" and (face_dir.length() > 0.1 or (moving and not sprinting and absf(angle_difference(loco.heading, atan2(move_dir.x, move_dir.z))) > deg_to_rad(50))):
 		asked = "run"
 	var low := _want
 	var rate := 1.0  # time scale of the base: its clip speed * rate = body speed, feet in step
@@ -449,8 +450,10 @@ func _guard_feet(dt: float) -> void:
 			var step_v: Vector3 = g.vel + (origin - g.origin)
 			var ball: Vector3 = _global("ball_" + s).origin + (out - want)
 			var floor_y: float = _ground(ball)[0]
-			var travelling := Vector2(step_v.x, step_v.z).length() / dt > 0.04
-			var clearance := 0.035 if travelling else 0.008
+			# ramped, and none for a foot the base holds down: an on/off threshold made a planted foot
+			# bob 2 cm every other frame, which an almost straight leg turns into a knee jitter
+			var travel := 0.0 if loco._lock[s] != null else Vector2(step_v.x, step_v.z).length() / dt
+			var clearance := lerpf(0.008, 0.035, smoothstep(0.1, 0.8, travel))
 			g.lift = move_toward(g.lift, maxf(floor_y + clearance - ball.y, 0.0), 1.2 * dt)
 			shown.y += maxf(g.lift, floor_y + 0.008 - ball.y)
 		else:

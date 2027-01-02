@@ -8,6 +8,7 @@ const META := "res://ethan_loco/loco_clips.json"
 const GAIT := {"walk": "Walk", "tactical": "Tac", "run": "Run", "sprint": "Sprint", "crouch": "Crouch"}
 const DIRS := ["F", "FL", "L", "BL", "B", "BR", "R", "FR"]
 const TURN_RATE := 3.2   # rad/s while moving
+const SPRINT_TURN_RATE := 2.4  # rad/s: at 5.5 m/s this is already 13 m/s^2 sideways
 const ANGLE_RATE := 4.0  # rad/s, movement direction change
 const STANCE_WIDTH := 0.175   # left ball stays at least this far to the left of the right one
 const MIN_PLANTED := 0.125    # two planted feet closer than this (laterally): take a corrective step
@@ -33,6 +34,7 @@ const DROP_ATTACK := 0.45    # m/s, pelvis lowering so a planted leg can still r
 const SPRINT_DROP_ATTACK := 0.35
 const STEP_CARRY := 0.5        # at speed, how much a corrective step travels with the body (measured, 0..1)
 const LOCK_HEIGHT := 0.05      # a ball this far above its rest height is in the air, whatever the blended contacts say
+const HANDOVER_CONTACT := 0.75 # while speeding up into a run, how firm a contact must be to keep a foot
 const START_HANDOVER := 0.2    # the last part of a start is cross-faded into the cycle it leads to
 const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
 const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
@@ -297,7 +299,10 @@ func step(dt: float) -> void:
 	var face_yaw := atan2(face_dir.x, face_dir.z) if strafing else move_yaw
 	var rel := angle_difference(heading, move_yaw)
 	var want: String = GAIT["crouch" if crouch else gait]
-	if want == "Sprint" and (strafing or absf(rel) > deg_to_rad(50)):
+	# A sprint already under way stays a sprint through a sharp turn and runs an arc. Dropping to Run and
+	# coming back a few frames later swung the legs out sideways and snapped them back: a jolt each way.
+	var sprinting := state == "cycle" and _gait == "Sprint"
+	if want == "Sprint" and (strafing or (absf(rel) > deg_to_rad(50) and not sprinting)):
 		want = "Run"
 	var start_position := position
 
@@ -360,7 +365,7 @@ func step(dt: float) -> void:
 				_fade_t = 0.0
 				_fade_len = 0.3
 		_weights = _blended(_weights, _gait, dt)
-		heading = _toward(heading, face_yaw, TURN_RATE * dt)
+		heading = _toward(heading, face_yaw, (SPRINT_TURN_RATE if _gait == "Sprint" else TURN_RATE) * dt)
 		var reversing := moving and strafing and _gait != "Sprint" \
 			and absf(angle_difference(_angle, angle_difference(heading, move_yaw))) > REVERSE_ANGLE
 		if not reversing and (moving or _gait == "Sprint"):
@@ -459,6 +464,11 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 	for s in ["l", "r"]:
 		var bone: int = _bone["ball_" + s]
 		if _lock[s] == null and skeleton.get_bone_global_pose(bone).origin.y > skeleton.get_bone_global_rest(bone).origin.y + LOCK_HEIGHT:
+			planted[s] = false
+		elif _lock[s] != null and _weights.size() > 1 and (_gait == "Run" or _gait == "Sprint") \
+				and contact[0 if s == "l" else 1] < HANDOVER_CONTACT:
+			# speeding up: the slower cycle still half-claims this foot while the faster one has lifted it;
+			# holding on stretches the leg straight and the knee whips when it is finally let go
 			planted[s] = false
 	for s in ["l", "r"]:
 		if _lock[s] != null or _step[s] >= 0.0:
