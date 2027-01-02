@@ -188,6 +188,7 @@ func _run() -> void:
 			_box(Vector3(0, heights[i] * 0.5, 1.2 + 0.5 * i), Vector3(3, heights[i], 0.5))
 		var bumps := func(z: float) -> float: return heights[int((z - 0.95) / 0.5)] if z >= 0.95 and z < 4.95 else 0.0
 		await _terrain_case("uneven " + tag, c, bumps, 6.0 if c else 3.5)
+	await _rough_moves()
 	print("failed: ", failed)
 	quit(1 if failed else 0)
 
@@ -229,3 +230,74 @@ func _gait_cases() -> void:
 		_report("slope stop+backwards " + ("crouched" if c else "standing"),
 			at.z < top - 0.5 and sink > -0.06 and absf(at.y - float(floor_at.call(at.z))) < 0.05 and st.flex < 150.0,
 			"top z=%.1f back to z=%.1f | toe sink %.3f | flex %.0f | pelvis pop %.3f" % [top, at.z, sink, st.flex, st.pop])
+
+
+## Stairs sideways, backwards and while changing stance, a side slope and uneven tiles.
+func _course(label: String, start: Vector3, floor_at: Callable, steps: Array) -> void:
+	await _spawn(start.y)
+	man.position = start
+	man._at = Vector3.INF
+	var st := {}
+	var sink := 0.0
+	var float_gap := 0.0
+	var knee_sink := 0.0
+	var off := 0.0
+	for step_: Array in steps:
+		for i in int(step_[0] / DT):
+			man.face_dir = step_[4]
+			_walk(DT * 1.01, step_[1], step_[2], step_[3], st)
+			var at := man.skeleton.global_position
+			off = maxf(off, absf(at.y - float(floor_at.call(at.x, at.z))))
+			for s in ["l", "r"]:
+				var ball := _p("ball_" + s)
+				var above: float = ball.y - 0.008 - float(floor_at.call(ball.x, ball.z))
+				sink = minf(sink, above)
+				var knee := _p("calf_" + s)
+				knee_sink = minf(knee_sink, knee.y - 0.05 - float(floor_at.call(knee.x, knee.z)))
+				if man.feet[s].mode == "plant":
+					float_gap = maxf(float_gap, above)
+	var ok: bool = sink > -0.05 and knee_sink > -0.02 and float_gap < 0.17 and off < 0.25 \
+		and st.flex < 150.0 and st.get("drift", 0.0) < 0.01
+	_report(label, ok, "toe sink %.3f knee sink %.3f plant float %.3f | body height error %.2f | drift %.4f | flex %.0f | pelvis pop %.3f" % [
+		sink, knee_sink, float_gap, off, st.get("drift", 0.0), st.flex, st.pop])
+
+func _rough_moves() -> void:
+	var Z := Vector3.ZERO
+	var B := Vector3(0, 0, -1)
+	var X := Vector3(1, 0, 0)
+	# stairs: up facing them, strafe across, back down backwards
+	var up := _stairs(1.0)
+	await _course("stairs strafe + backwards", Z, func(_x: float, z: float) -> float: return up.call(z),
+		[[1.0, Z, "walk", true, F], [3.5, F, "walk", true, F], [1.0, X, "walk", true, F], [1.0, -X, "walk", true, F], [4.0, B, "walk", true, F], [1.0, Z, "walk", true, F]])
+	up = _stairs(1.0)
+	await _course("stairs stance toggles", Z, func(_x: float, z: float) -> float: return up.call(z),
+		[[1.0, F, "walk", false, Z], [0.5, F, "walk", true, Z], [0.7, F, "walk", false, Z], [0.6, F, "walk", true, Z], [0.8, Z, "walk", true, Z], [0.8, Z, "walk", false, Z], [1.5, Z, "walk", true, Z]])
+	up = _stairs(1.0)
+	await _course("stairs run into crouch", Vector3(0, 0, -1.5), func(_x: float, z: float) -> float: return up.call(z),
+		[[1.2, F, "run", false, Z], [1.0, F, "run", true, Z], [1.5, Z, "walk", true, Z]])
+	# side slope: the floor tilts left to right
+	_new_world()
+	var a := deg_to_rad(18.0)
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(12, 0.4, 12)
+	body.add_child(shape)
+	body.rotation.z = a
+	body.position = Vector3(sin(a), -cos(a), 0) * 0.2
+	world.add_child(body)  # not listed in boxes: it is the floor
+	var side := func(x: float, _z: float) -> float: return x * tan(a)
+	await _course("side slope 18", Z, side,
+		[[1.5, Z, "walk", true, Z], [2.0, F, "walk", true, Z], [1.5, X, "walk", true, Z], [1.5, -X, "walk", true, Z], [1.5, Z, "walk", true, X], [1.5, Z, "walk", true, B], [1.5, B, "walk", true, Z], [1.0, Z, "walk", false, Z]])
+	# uneven ground in all directions
+	_new_world()
+	var h := [[0.02, 0.09, 0.05, 0.11], [0.08, 0.03, 0.10, 0.01], [0.04, 0.12, 0.02, 0.07], [0.09, 0.05, 0.11, 0.03]]
+	for i in 4:
+		for j in 4:
+			_box(Vector3(-1.2 + 0.8 * i, h[i][j] * 0.5, -1.2 + 0.8 * j), Vector3(0.8, h[i][j], 0.8))
+	var tiles := func(x: float, z: float) -> float:
+		var i := int(floor((x + 1.6) / 0.8))
+		var j := int(floor((z + 1.6) / 0.8))
+		return h[i][j] if i >= 0 and i < 4 and j >= 0 and j < 4 else 0.0
+	await _course("uneven tiles 4 directions", Vector3(0, 0.02, 0), tiles,
+		[[1.5, Z, "walk", true, F], [1.2, F, "walk", true, F], [2.0, X, "walk", true, F], [2.4, B, "walk", true, F], [2.0, -X, "walk", true, F], [1.5, Z, "walk", true, X], [1.5, Z, "walk", false, Z]])

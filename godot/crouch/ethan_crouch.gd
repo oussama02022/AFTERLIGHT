@@ -24,6 +24,7 @@ const FAST_BAND := 0.6  # m/s above ENGAGE_SPEED where that limit is fully in fo
 const KNEE_FLOOR := 0.25  # m: the knee joint is kept about this far off the floor
 const KNEE_LIFT_MAX := 0.04  # m the hips may ride up for it
 const KNEE_OUT := 0.55  # sideways share of a trailing knee's direction
+const MAX_KNEE_BEND := 147.0  # degrees
 const HAND_CLEAR := 0.12  # m between a hand and the middle of a thigh
 const ENTER_TIME := 0.5
 const EXIT_TIME := 0.45
@@ -369,16 +370,20 @@ func _support(at: Vector3, yaw: float) -> Array:
 	return toe if flat and toe[0] > under[0] + 0.03 else under
 
 
-func _adapt_standing(dt: float) -> void:
-	var goals := {}
+## Where the animation has each foot, moved onto the real floor under it. Also eases `_stand_drop`,
+## how far the pelvis must come down so the lower foot reaches. "changed": the clip needs correcting.
+func _grounded_feet(dt: float) -> Dictionary:
+	var out := {"changed": false}
 	var drop := 0.0
-	var changed := false
 	for s in ["l", "r"]:
 		var foot := _global("foot_" + s)
+		var basis := foot.basis.orthonormalized()
+		if not follow_ground:
+			out[s] = [foot.origin, basis]
+			continue
 		var ball := _global("ball_" + s).origin
 		var under := _ground(foot.origin)
 		var off: float = under[0] - loco.global_position.y
-		var basis := foot.basis.orthonormalized()
 		var normal: Vector3 = under[1]
 		var tip := ball - foot.origin
 		if normal.y < 0.999 and foot.origin.y - loco.global_position.y < 0.2:
@@ -386,19 +391,27 @@ func _adapt_standing(dt: float) -> void:
 			basis = tilt * basis
 			tip = tilt * tip
 		var end := foot.origin + Vector3.UP * off + tip
-		var need := maxf(float(_ground(end)[0]) + 0.008 - end.y, 0.0)
+		var toe_floor := float(_ground(end)[0])
+		if foot.origin.y - loco.global_position.y > 0.14:  # a swinging foot: its toes reach past the ball joint
+			toe_floor = maxf(toe_floor, float(_ground(end + Vector3(tip.x, 0.0, tip.z).normalized() * 0.04)[0]))
+		var need := maxf(toe_floor + 0.008 - end.y, 0.0)
 		off += need
 		# rise at once, settle gently
 		_ground_off[s] = off if off > _ground_off[s] else lerpf(_ground_off[s], off, 1.0 - exp(-14.0 * dt))
-		goals[s] = [foot.origin + Vector3.UP * _ground_off[s], basis]
+		out[s] = [foot.origin + Vector3.UP * _ground_off[s], basis]
 		drop = minf(drop, _ground_off[s])
-		changed = changed or absf(_ground_off[s]) > 0.001 or normal.y < 0.999
-	if not changed:
-		return
+		out.changed = out.changed or absf(_ground_off[s]) > 0.001 or normal.y < 0.999
+	_stand_drop = lerpf(_stand_drop, drop, 1.0 - exp(-18.0 * dt))
+	return out
+
+
+func _adapt_standing(dt: float) -> void:
 	var poles := {}
 	for s in ["l", "r"]:
 		poles[s] = _pole(s)
-	_stand_drop = lerpf(_stand_drop, drop, 1.0 - exp(-18.0 * dt))
+	var goals := _grounded_feet(dt)
+	if not goals.changed:
+		return
 	_set_pelvis(_global("pelvis").origin + Vector3.UP * _stand_drop)
 	for s in ["l", "r"]:
 		_leg_ik(s, goals[s][0], goals[s][1], poles[s])
@@ -450,6 +463,9 @@ func _guard_feet(dt: float) -> void:
 			var step_v: Vector3 = g.vel + (origin - g.origin)
 			var ball: Vector3 = _global("ball_" + s).origin + (out - want)
 			var floor_y: float = _ground(ball)[0]
+			if ball.y - floor_y > 0.07:  # a swinging foot: its toes reach past the ball joint, over a step edge
+				var toe := (ball - foot.origin) * Vector3(1, 0, 1)
+				floor_y = maxf(floor_y, float(_ground(ball + toe.normalized() * 0.04)[0]))
 			# ramped, and none for a foot the base holds down: an on/off threshold made a planted foot
 			# bob 2 cm every other frame, which an almost straight leg turns into a knee jitter
 			var travel := 0.0 if loco._lock[s] != null else Vector2(step_v.x, step_v.z).length() / dt
@@ -618,11 +634,11 @@ func _update_feet(dt: float, natural: Dictionary) -> void:
 
 func _solve(dt: float) -> void:
 	var w := smoothstep(0.0, 1.0, amount)
-	var natural := {}
+	# feet are taken over from, and handed back to, the ground-adapted clip, never the flat one
+	var natural := _grounded_feet(dt)
 	var pole := {}
 	for s in ["l", "r"]:
 		var foot := _global("foot_" + s)
-		natural[s] = [foot.origin, foot.basis.orthonormalized()]
 		var hip := _global("thigh_" + s).origin
 		var line := (foot.origin - hip).normalized()
 		var knee := _global("calf_" + s).origin - hip
@@ -636,7 +652,7 @@ func _solve(dt: float) -> void:
 	if feet.r.mode == "swing": shift = 0.025 * sin(PI * feet.r.u)
 	_sway = lerpf(_sway, shift, 1.0 - exp(-10.0 * dt))
 
-	var pelvis := _global("pelvis").origin
+	var pelvis := _global("pelvis").origin + Vector3.UP * _stand_drop
 	var middle := 0.0
 	for s in ["l", "r"]:
 		if feet[s].mode != "base":
@@ -758,7 +774,9 @@ func _leg_ik(s: String, goal: Vector3, foot_basis: Basis, pole: Vector3) -> void
 	var la := hip.origin.distance_to(knee)
 	var lb := knee.distance_to(ankle)
 	var line := goal - hip.origin
-	var d := clampf(line.length(), absf(la - lb) + 0.03, (la + lb) * 0.999)
+	# a knee does not fold tighter than this: a foot brought closer to the hip stays this far out
+	var folded := sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(MAX_KNEE_BEND)))
+	var d := clampf(line.length(), maxf(absf(la - lb) + 0.03, folded), (la + lb) * 0.999)
 	var n := line.normalized()
 	var along := (la * la - lb * lb + d * d) / (2.0 * d)
 	var side := (pole - n * pole.dot(n)).normalized()
