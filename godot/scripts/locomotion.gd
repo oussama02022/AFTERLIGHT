@@ -47,6 +47,7 @@ const LEAN_BONES := {"spine_01": 0.3, "spine_02": 0.25, "spine_03": 0.15, "neck_
 const START_HANDOVER := 0.2    # the last part of a start is cross-faded into the cycle it leads to
 const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
 const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
+const PUSH_ACCEL := 60.0      # m/s2, walking and tactical: how sharply a free foot may be moved aside
 const PUSH_SLACK := 0.02     # m, spacing shortfall that may be eased in; beyond it, push at once
 const GUARD_SLACK := 0.004    # m, same for the last-resort shin guard
 const RELEASE_TIME := 0.07   # s, smoothing time of a released foot returning to its clip
@@ -76,6 +77,9 @@ var _angle := 0.0
 var _crouched := false
 var _lead := "L"
 var _stop_pending := false
+var _swinging := false  # aim and movement are turning round together
+var _side := {"l": 0.0, "r": 0.0}  # sideways room a stepping foot has been given
+var _side_v := {"l": 0.0, "r": 0.0}
 var lean := 0.0               # rad, positive toward the character's left
 var _lean_rate := 0.0
 var _lean_heading := 0.0
@@ -378,13 +382,21 @@ func step(dt: float) -> void:
 				_fade_len = 0.3
 		_weights = _blended(_weights, _gait, dt)
 		heading = _toward(heading, face_yaw, (SPRINT_TURN_RATE if _gait == "Sprint" else TURN_RATE) * dt)
-		var reversing := moving and strafing and _gait != "Sprint" \
+		# An aim flung round takes the movement with it (walking where you look): that is a turn on an
+		# arc, not a reversal, although until the body has come round it looks like one from the heading.
+		var to_aim := angle_difference(face_yaw, move_yaw)
+		var lag := absf(angle_difference(heading, face_yaw))
+		if not (moving and strafing) or lag < 0.1 or absf(angle_difference(_angle, to_aim)) > REVERSE_ANGLE:
+			_swinging = false
+		elif lag > PI / 2.0:
+			_swinging = true
+		var reversing := moving and strafing and _gait != "Sprint" and not _swinging \
 			and absf(angle_difference(_angle, angle_difference(heading, move_yaw))) > REVERSE_ANGLE
 		if not reversing and (moving or _gait == "Sprint"):
-			# a run with nothing to face is also an arc: swinging through the side and back-pedal clips
-			# while the body turned made the legs snap out and back
-			var arc := _gait == "Sprint" or (_gait == "Run" and not strafing)
-			var aim := 0.0 if arc else angle_difference(heading, move_yaw)
+			# with nothing to face, a turn is an arc walked or run forward: swinging through the side and
+			# back-pedal clips while the body turned made the legs snap out and back
+			var arc := _gait == "Sprint" or (_gait != "Crouch" and not strafing)
+			var aim := 0.0 if arc else to_aim if _swinging else angle_difference(heading, move_yaw)
 			_angle = wrapf(_toward(_angle, aim, ANGLE_RATE * dt), -PI, PI)
 		var old_phase := _phase
 		_phase = fposmod(_phase + dt / _period(), 1.0)
@@ -546,7 +558,8 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 			# walking steps leave from the planted spot; at speed the body has already run past that
 			# spot, so the step instead carries its offset along and closes it
 			var carried: Vector3 = (_step_off[s] as Vector3) * (1.0 - u * u * (3.0 - 2.0 * u))
-			_off[s] = ((at - natural[s]) * Vector3(1, 0, 1)).lerp(carried, _fastness() * STEP_CARRY)
+			_off[s] = ((at - natural[s]) * Vector3(1, 0, 1)).lerp(carried, _fastness() * STEP_CARRY) \
+				+ side_axis * (1.0 if s == "l" else -1.0) * _side[s]
 			lift[s] = pow(sin(PI * u), 2.0) * STEP_LIFT
 			_lock[s] = null
 			planted[s] = false
@@ -570,14 +583,21 @@ func _foot_lock(contact: Vector2, dt: float) -> void:
 
 	# lateral separation: feet in the air (or about to land) take the whole correction
 	var gap := _lateral_gap(side_axis, natural, heel)
+	var free: Array[String] = []
 	if gap < STANCE_WIDTH:
-		var free: Array[String] = []
 		for s in ["l", "r"]:
 			if not planted[s] or _lock[s] == null:
 				free.append(s)
-		for s in free:
-			var sign_ := 1.0 if s == "l" else -1.0
-			_off[s] += side_axis * sign_ * _eased(STANCE_WIDTH - gap, PUSH_SLACK, dt) / free.size()
+	for s in ["l", "r"]:
+		var inc := 0.0
+		if s in free:
+			inc = _eased(STANCE_WIDTH - gap, PUSH_SLACK, dt) / free.size()
+			if _gait == "Walk" or _gait == "Tac":
+				# the room builds up over frames: given all at once, the foot jumps sideways and back
+				inc = minf(inc, (_side_v[s] + PUSH_ACCEL * dt) * dt)
+			_off[s] += side_axis * (1.0 if s == "l" else -1.0) * inc
+		_side_v[s] = inc / dt
+		_side[s] = _side[s] + inc if _step[s] >= 0.0 and (_gait == "Walk" or _gait == "Tac") else 0.0
 
 	for s in ["l", "r"]:
 		if planted[s] and _lock[s] == null:
