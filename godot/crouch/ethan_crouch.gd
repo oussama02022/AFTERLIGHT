@@ -23,6 +23,10 @@ const FAST_DEPTH := 0.4  # how far he may sink while still moving fast
 const FAST_BAND := 0.6  # m/s above ENGAGE_SPEED where that limit is fully in force
 const KNEE_FLOOR := 0.25  # m: the knee joint is kept about this far off the floor
 const KNEE_LIFT_MAX := 0.04  # m the hips may ride up for it
+# Braking out of a sprint leaves a foot far behind: the hips stay higher until it has been gathered in,
+# instead of dropping into a lunge with the rear knee on the floor.
+const BRAKE_KNEE_FLOOR := 0.36
+const BRAKE_LIFT_MAX := 0.17
 const KNEE_OUT := 0.55  # sideways share of a trailing knee's direction
 const MAX_KNEE_BEND := 147.0  # degrees
 const HAND_CLEAR := 0.12  # m between a hand and the middle of a thigh
@@ -68,6 +72,7 @@ var mask := 1                 # physics layers that are floor, walls and ceiling
 var body: CharacterBody3D
 var extra_reach := 0.0        # m ahead of the body that must stay clear (set by a weapon layer: muzzle)
 var rays := 0                 # floor / wall probes cast so far (for profiling)
+var _braking := 0.0           # 1 while stopping from a sprint, then eases out
 var tuck := 0.0               # 0..1, arms and torso drawn in because a wall is close
 
 var loco: Loco
@@ -703,13 +708,15 @@ func _solve(dt: float) -> void:
 			var flat := Basis(Vector3.UP, atan2(toe.x, toe.z)) * _rest_basis("ball_" + s)
 			flat = Basis(Quaternion(Vector3.UP, _ground(goal)[1])) * flat
 			_set_world_basis("ball_" + s, Basis(_global("ball_" + s).basis.get_rotation_quaternion().slerp(flat.get_rotation_quaternion(), w)))
+	_braking = 1.0 if loco.state == "stop" and loco._gait == "Sprint" else move_toward(_braking, 0.0, 1.2 * dt)
 	# a deep trailing leg would put its knee on the floor: the hips ride a little higher over it
 	var short := -1.0
 	for s in ["l", "r"]:
 		var knee := _global("calf_" + s).origin
-		short = maxf(short, KNEE_FLOOR - (knee.y - float(_ground(knee)[0])))
-	var raise := clampf(_knee_lift + short * 1.5, 0.0, KNEE_LIFT_MAX) if w > 0.99 else 0.0
-	_knee_lift = move_toward(_knee_lift, raise, 0.4 * dt)
+		short = maxf(short, lerpf(KNEE_FLOOR, BRAKE_KNEE_FLOOR, _braking) - (knee.y - float(_ground(knee)[0])))
+	var raise := clampf(_knee_lift + short * 1.5, 0.0, lerpf(KNEE_LIFT_MAX, BRAKE_LIFT_MAX, _braking)) \
+		if w > lerpf(0.99, 0.35, _braking) else 0.0
+	_knee_lift = move_toward(_knee_lift, raise, lerpf(0.4, 0.85, _braking) * dt)
 	_low_ready(w * ready_arms)
 	if ready_arms > 0.0:
 		_clear_hands(dt)

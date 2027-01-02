@@ -35,6 +35,15 @@ const SPRINT_DROP_ATTACK := 0.35
 const STEP_CARRY := 0.5        # at speed, how much a corrective step travels with the body (measured, 0..1)
 const LOCK_HEIGHT := 0.05      # a ball this far above its rest height is in the air, whatever the blended contacts say
 const HANDOVER_CONTACT := 0.75 # while speeding up into a run, how firm a contact must be to keep a foot
+# Banking into a turn. A true balance lean at a sprint would be about 50 degrees and reads as a fall,
+# so the body takes a fraction of it: hips a little, the trunk the rest, the head stays nearly level.
+const LEAN_SHARE := 0.28               # of atan(lateral acceleration / g)
+const LEAN_MAX := 0.23                 # rad
+const LEAN_TIME := 0.24                # s, smoothing: weight shifts over a stride, it does not switch
+const LEAN_SPEEDS := Vector2(1.4, 3.0)  # m/s: none walking, all of it from a run
+const LEAN_HIPS := 0.3                 # share of the lean carried by the pelvis
+const LEAN_SHIFT := 0.2                # m of hip travel toward the inside per rad of lean
+const LEAN_BONES := {"spine_01": 0.3, "spine_02": 0.25, "spine_03": 0.15, "neck_01": -0.4, "head": -0.3}
 const START_HANDOVER := 0.2    # the last part of a start is cross-faded into the cycle it leads to
 const DROP_RELEASE := 0.35   # m/s, pelvis coming back up
 const PUSH_RATE := 1.4       # m/s, moving a free foot out of the other leg's way
@@ -67,6 +76,9 @@ var _angle := 0.0
 var _crouched := false
 var _lead := "L"
 var _stop_pending := false
+var lean := 0.0               # rad, positive toward the character's left
+var _lean_rate := 0.0
+var _lean_heading := 0.0
 var _turn_from := 0.0
 var _turn_scale := 1.0
 var _fade := {}
@@ -369,7 +381,10 @@ func step(dt: float) -> void:
 		var reversing := moving and strafing and _gait != "Sprint" \
 			and absf(angle_difference(_angle, angle_difference(heading, move_yaw))) > REVERSE_ANGLE
 		if not reversing and (moving or _gait == "Sprint"):
-			var aim := 0.0 if _gait == "Sprint" else angle_difference(heading, move_yaw)
+			# a run with nothing to face is also an arc: swinging through the side and back-pedal clips
+			# while the body turned made the legs snap out and back
+			var arc := _gait == "Sprint" or (_gait == "Run" and not strafing)
+			var aim := 0.0 if arc else angle_difference(heading, move_yaw)
 			_angle = wrapf(_toward(_angle, aim, ANGLE_RATE * dt), -PI, PI)
 		var old_phase := _phase
 		_phase = fposmod(_phase + dt / _period(), 1.0)
@@ -436,6 +451,57 @@ func step(dt: float) -> void:
 	var walking := state == "cycle" and _gait == "Walk"
 	_flatten = move_toward(_flatten, 1.0 if walking else 0.0, dt / 0.25)
 	_foot_lock(pose["c"], dt)
+	_bank(dt)
+
+
+## Bank trunk and hips into a turn. Runs after the foot lock and solves the legs back onto the
+## same ankles, so the feet do not move.
+func _bank(dt: float) -> void:
+	var turning := angle_difference(_lean_heading, heading) / dt
+	_lean_heading = heading
+	var speed := velocity.length()
+	var goal := 0.0
+	if state == "cycle" or state == "stop":
+		goal = clampf(atan(speed * turning / 9.81) * LEAN_SHARE, -LEAN_MAX, LEAN_MAX) \
+			* smoothstep(LEAN_SPEEDS.x, LEAN_SPEEDS.y, speed)
+	# critically damped spring, stable at any frame time
+	var omega := 2.0 / LEAN_TIME
+	var x := omega * dt
+	var decay := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var off := lean - goal
+	var temp := (_lean_rate + omega * off) * dt
+	_lean_rate = (_lean_rate - omega * temp) * decay
+	lean = goal + (off + temp) * decay
+	if absf(lean) < 0.001:
+		return
+	var ankles := {}
+	var bases := {}
+	for s in ["l", "r"]:
+		ankles[s] = _point_of("foot_" + s)
+		bases[s] = skeleton.get_bone_global_pose(_bone["foot_" + s]).basis
+	var pelvis: int = _bone["pelvis"]
+	var parent := skeleton.get_bone_global_pose(skeleton.get_bone_parent(pelvis)).basis
+	var at := _point_of("pelvis") + Vector3(lean * LEAN_SHIFT, 0.0, 0.0)
+	# lower the hips as far as both legs need to still reach their ankles
+	var drop := 0.0
+	for s in ["l", "r"]:
+		var hip := _point_of("thigh_" + s)
+		var reach := maxf(hip.distance_to(ankles[s]),
+			(hip.distance_to(_point_of("calf_" + s)) + _point_of("calf_" + s).distance_to(ankles[s])) * REACH_MAX)
+		var line: Vector3 = ankles[s] - (hip + at - _point_of("pelvis"))
+		var flat := Vector2(line.x, line.z).length()
+		if line.length() > reach and flat < reach:
+			drop = maxf(drop, -line.y - sqrt(reach * reach - flat * flat))
+	at.y -= minf(drop, MAX_PELVIS_DROP)
+	skeleton.set_bone_pose_position(pelvis, skeleton.get_bone_pose_position(pelvis) + parent.inverse() * (at - _point_of("pelvis")))
+	# +lean tips the up axis toward +x (left), which is a negative turn about the forward axis
+	_set_global_basis(pelvis, Basis(Vector3.BACK, -lean * LEAN_HIPS) * skeleton.get_bone_global_pose(pelvis).basis)
+	for s in ["l", "r"]:
+		_leg_ik(s, ankles[s], bases[s])
+		_set_global_basis(_bone["foot_" + s], bases[s])
+	for n: String in LEAN_BONES:
+		var bone: int = _bone[n]
+		_set_global_basis(bone, Basis(Vector3.BACK, -lean * LEAN_BONES[n]) * skeleton.get_bone_global_pose(bone).basis)
 
 
 func _apply(pose: Dictionary) -> void:
